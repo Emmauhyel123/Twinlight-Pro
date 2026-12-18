@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,9 +47,33 @@ import {
   type StoredSession,
   type StoredUser,
 } from './src/server/store.ts';
+import { verifyFirebaseIdToken } from './src/server/firebaseToken.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function loadFirebaseProjectId(): string | null {
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { projectId?: unknown };
+    return typeof parsed.projectId === 'string' && parsed.projectId.trim() ? parsed.projectId.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function makeUniqueUsernameFromGoogle(name: string | null, email: string | null): string {
+  const seedRaw = (name || email?.split('@')[0] || 'partner')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const base = (seedRaw.length >= 3 ? seedRaw : `user_${seedRaw || 'tl'}`).slice(0, 15);
+  let candidate = base;
+  while (store.usersByUsername.has(candidate.toLowerCase())) {
+    candidate = `${base.slice(0, 15)}_${crypto.randomBytes(2).toString('hex')}`;
+  }
+  return candidate;
+}
 
 const SESSION_COOKIE_NAME = 'tl_session';
 const SESSION_DAYS = 90;
@@ -502,6 +527,72 @@ async function startServer() {
     });
   });
 
+  app.post('/api/auth/firebase', async (req, res) => {
+    const projectId = loadFirebaseProjectId();
+    if (!projectId) {
+      res.status(503).json({ error: 'Firebase project configuration is missing on the server.' });
+      return;
+    }
+    const { idToken } = req.body ?? {};
+    let claims;
+    try {
+      claims = await verifyFirebaseIdToken(String(idToken ?? ''), projectId);
+    } catch (err) {
+      res.status(401).json({ error: (err as Error).message || 'Invalid Firebase sign-in token.' });
+      return;
+    }
+
+    const existingId = store.usersByFirebaseUid.get(claims.uid);
+    let user: StoredUser;
+    let isNewAccount = false;
+
+    if (existingId && store.users.has(existingId)) {
+      user = store.users.get(existingId)!;
+    } else {
+      isNewAccount = true;
+      const username = makeUniqueUsernameFromGoogle(claims.name, claims.email);
+      const unusableSecret = crypto.randomBytes(32).toString('hex');
+      const [passwordHash, recoveryCodeHash] = await Promise.all([
+        bcrypt.hash(unusableSecret, 10),
+        bcrypt.hash(unusableSecret, 10),
+      ]);
+      const id = `user-${crypto.randomBytes(6).toString('hex')}`;
+      user = {
+        id,
+        username,
+        firebaseUid: claims.uid,
+        passwordHash,
+        recoveryCodeHash,
+        displayName: (claims.name || username).slice(0, 60),
+        petName: (claims.name?.split(/\s+/)[0] || username).slice(0, 40),
+        profession: 'Dreamer',
+        mood: 'Connected with Google',
+        avatarUrl: '',
+        avatarVersion: 1,
+        bannerUrl: '/src/assets/images/couple_banner_twilight_1797596326834.jpg',
+        bannerVersion: 1,
+        isAdmin: false,
+        lastSeenAt: new Date().toISOString(),
+        blockedUserIds: [],
+        notificationPrefs: defaultNotificationPrefs(),
+        createdAt: new Date().toISOString(),
+      };
+      store.users.set(id, user);
+      store.usersByUsername.set(username.toLowerCase(), id);
+      store.usersByFirebaseUid.set(claims.uid, id);
+    }
+
+    const { rawToken } = createSessionForUser(user.id, req.headers['user-agent'] ?? 'Browser');
+    setSessionCookie(req, res, rawToken);
+    res.json({
+      authenticated: true,
+      token: rawToken,
+      isNewAccount,
+      recoveryCode: null,
+      ...buildBootstrapPayload(user),
+    });
+  });
+
   app.post('/api/auth/recover', async (req, res) => {
     const { username, recoveryCode, newPassword } = req.body ?? {};
     const pErr = validatePassword(String(newPassword ?? ''));
@@ -608,6 +699,9 @@ async function startServer() {
       if (s.userId === uid) store.sessions.delete(hash);
     }
     store.usersByUsername.delete(req.user!.username.toLowerCase());
+    if (req.user!.firebaseUid) {
+      store.usersByFirebaseUid.delete(req.user!.firebaseUid);
+    }
     store.users.delete(uid);
     clearSessionCookie(req, res);
     res.json({ ok: true });

@@ -102,6 +102,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setCloudError('Google sign-in popup was closed before finishing.');
       } else if (code === 'auth/popup-blocked') {
         setCloudError('Your browser blocked the Google sign-in popup. Please allow popups for this site.');
+      } else if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setCloudError(`Add "${host}" to Authorized Domains in Firebase Console (Authentication → Settings).`);
       } else {
         setCloudError((err as Error).message || 'Could not sign in with Google.');
       }

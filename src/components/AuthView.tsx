@@ -123,6 +123,35 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
     }
   };
 
+  const completeGoogleLogin = async (fbUser: { getIdToken: () => Promise<string> }) => {
+    setError(null);
+    setBusy(true);
+    try {
+      const idToken = await fbUser.getIdToken();
+      const data = await apiFetch<AuthPayload>('/api/auth/firebase', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      });
+      if (data.token) setAuthToken(data.token);
+      if (typeof window !== 'undefined' && ['/login', '/signup', '/register', '/recover', '/forgot-password'].includes(window.location.pathname.toLowerCase())) {
+        window.history.replaceState(null, '', '/');
+      }
+      onAuthenticated(data);
+    } catch (err) {
+      setError((err as Error).message || 'Could not finish Google sign-in.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    const fbUser = await signInWithGoogle();
+    if (fbUser) {
+      await completeGoogleLogin(fbUser);
+    }
+  };
+
   const switchMode = (next: 'login' | 'signup' | 'recover') => {
     setMode(next);
     setError(null);
@@ -419,27 +448,38 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
           <div className="mt-8 border-t border-[var(--tl-border)] pt-5 space-y-4">
             <div>
               {firebaseUser ? (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--tl-mint)]/35 bg-[#8cf5d2]/10 px-3.5 py-2.5 text-xs">
-                  <span className="truncate font-semibold text-[#065f46] dark:text-[#8cf5d2]">
-                    Cloud sync linked: {firebaseUser.email}
-                  </span>
+                <div className="space-y-2">
                   <button
                     type="button"
-                    onClick={signOutFirebase}
-                    className="shrink-0 font-bold text-[var(--tl-ink)] hover:underline"
+                    disabled={busy || cloudBusy}
+                    onClick={() => void completeGoogleLogin(firebaseUser)}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tl-mint)]/45 bg-[#8cf5d2]/12 px-4 py-2 text-xs font-bold text-[var(--tl-ink)] transition-colors hover:bg-[#8cf5d2]/20 disabled:opacity-50"
                   >
-                    Sign out
+                    <Cloud className="h-4 w-4 text-[var(--tl-mint)]" />
+                    <span className="truncate">
+                      {busy ? 'Signing in…' : `Continue as ${firebaseUser.displayName || firebaseUser.email}`}
+                    </span>
                   </button>
+                  <div className="flex items-center justify-between px-1 text-[11px] text-[var(--tl-ink-muted)]">
+                    <span className="truncate">Google: {firebaseUser.email}</span>
+                    <button
+                      type="button"
+                      onClick={signOutFirebase}
+                      className="shrink-0 font-semibold text-[var(--tl-ink)] hover:underline"
+                    >
+                      Use another account
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <button
                   type="button"
                   disabled={busy || cloudBusy}
-                  onClick={signInWithGoogle}
+                  onClick={() => void handleGoogleSignIn()}
                   className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tl-violet)]/45 bg-[#8b6cff]/10 px-4 py-2 text-xs font-bold text-[var(--tl-ink)] transition-colors hover:bg-[#8b6cff]/20 disabled:opacity-50"
                 >
                   <Cloud className="h-4 w-4 text-[var(--tl-violet)]" />
-                  {cloudBusy ? 'Connecting Google…' : 'Continue with Google (Cloud Sync)'}
+                  {cloudBusy || busy ? 'Signing in with Google…' : 'Continue with Google'}
                 </button>
               )}
               {cloudError && (

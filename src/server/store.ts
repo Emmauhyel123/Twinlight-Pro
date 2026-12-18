@@ -39,6 +39,7 @@ import type {
 export interface StoredUser {
   id: string;
   username: string;
+  firebaseUid?: string;
   passwordHash: string;
   recoveryCodeHash: string;
   displayName: string;
@@ -172,6 +173,7 @@ export function defaultNotificationPrefs(): NotificationPrefs {
 export class TwinlightStore {
   users = new Map<string, StoredUser>();
   usersByUsername = new Map<string, string>();
+  usersByFirebaseUid = new Map<string, string>();
   sessions = new Map<string, StoredSession>(); // keyed by tokenHash
   couples = new Map<string, StoredCouple>();
   coupleIdByUserId = new Map<string, string>();
