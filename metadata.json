@@ -1,0 +1,6 @@
+{
+  "name": "Twinlight",
+  "description": "A romantic real-time space for long-distance couples to play asymmetric puzzles and duo games, compete in Couples Arena, voice call, chat, and treasure shared memories.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

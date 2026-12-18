@@ -1,0 +1,17 @@
+{
+  "name": "Twinlight",
+  "short_name": "Twinlight",
+  "description": "A romantic real-time space for long-distance couples.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#140a24",
+  "theme_color": "#140a24",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
