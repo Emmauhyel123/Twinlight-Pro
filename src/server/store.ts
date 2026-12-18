@@ -175,6 +175,7 @@ export class TwinlightStore {
   usersByUsername = new Map<string, string>();
   usersByFirebaseUid = new Map<string, string>();
   sessions = new Map<string, StoredSession>(); // keyed by tokenHash
+  wsTickets = new Map<string, { userId: string; expiresAtMs: number }>(); // keyed by SHA-256 hash of single-use ticket
   couples = new Map<string, StoredCouple>();
   coupleIdByUserId = new Map<string, string>();
   rooms = new Map<string, StoredChatRoom>();
@@ -198,8 +199,9 @@ export class TwinlightStore {
   }
 
   private seedInitialData() {
-    const demoPassHash = bcrypt.hashSync('twilight24', 8);
-    const demoRecHash = bcrypt.hashSync('TWLN-DEMO-2026', 8);
+    const demoPassSecret = process.env.DEMO_ACCOUNT_PASSWORD || crypto.randomBytes(32).toString('hex');
+    const demoPassHash = bcrypt.hashSync(demoPassSecret, 10);
+    const demoRecHash = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 10);
     const nowIso = new Date().toISOString();
     const hourAgo = new Date(Date.now() - 3600_000).toISOString();
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
@@ -233,7 +235,7 @@ export class TwinlightStore {
       profession: 'Pediatric Nurse',
       mood: 'Brewing chamomile tea after a calm shift',
       avatarUrl: '/src/assets/images/avatar_maya_1797596326929.jpg',
-      isAdmin: true,
+      isAdmin: false,
     });
     const liam = makeUser({
       id: 'user-liam',

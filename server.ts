@@ -527,6 +527,49 @@ async function startServer() {
     });
   });
 
+  app.post('/api/auth/demo', (req, res) => {
+    const demoAllowed =
+      process.env.NODE_ENV !== 'production' || process.env.ENABLE_DEMO_ACCOUNTS === 'true';
+    if (!demoAllowed) {
+      res.status(403).json({ error: 'Demo accounts are disabled in production.' });
+      return;
+    }
+    const requested = String(req.body?.username ?? '').trim().toLowerCase();
+    if (requested !== 'maya_lin' && requested !== 'liam_hart') {
+      res.status(400).json({ error: 'Unknown demo account.' });
+      return;
+    }
+    const userId = store.usersByUsername.get(requested);
+    const user = userId ? store.users.get(userId) : undefined;
+    if (!user) {
+      res.status(404).json({ error: 'Demo account is unavailable.' });
+      return;
+    }
+    const { rawToken } = createSessionForUser(user.id, req.headers['user-agent'] ?? 'Browser');
+    setSessionCookie(req, res, rawToken);
+    res.json({
+      authenticated: true,
+      token: rawToken,
+      isNewAccount: false,
+      recoveryCode: null,
+      ...buildBootstrapPayload(user),
+    });
+  });
+
+  app.post('/api/auth/ws-ticket', requireAuth, (req: AuthedRequest, res) => {
+    const now = Date.now();
+    for (const [k, v] of store.wsTickets.entries()) {
+      if (v.expiresAtMs <= now) store.wsTickets.delete(k);
+    }
+    const ticket = crypto.randomBytes(32).toString('hex');
+    const ticketHash = hashSessionToken(ticket);
+    store.wsTickets.set(ticketHash, {
+      userId: req.user!.id,
+      expiresAtMs: now + 30_000,
+    });
+    res.json({ ticket });
+  });
+
   app.post('/api/auth/firebase', async (req, res) => {
     const projectId = loadFirebaseProjectId();
     if (!projectId) {
@@ -546,8 +589,14 @@ async function startServer() {
     let user: StoredUser;
     let isNewAccount = false;
 
+    const configuredAdminEmail = (process.env.TWINLIGHT_ADMIN_EMAIL || '').trim().toLowerCase();
+    const isConfiguredAdmin = Boolean(
+      configuredAdminEmail && claims.emailVerified && claims.email?.toLowerCase() === configuredAdminEmail
+    );
+
     if (existingId && store.users.has(existingId)) {
       user = store.users.get(existingId)!;
+      if (isConfiguredAdmin) user.isAdmin = true;
     } else {
       isNewAccount = true;
       const username = makeUniqueUsernameFromGoogle(claims.name, claims.email);
@@ -571,7 +620,7 @@ async function startServer() {
         avatarVersion: 1,
         bannerUrl: '/src/assets/images/couple_banner_twilight_1797596326834.jpg',
         bannerVersion: 1,
-        isAdmin: false,
+        isAdmin: isConfiguredAdmin,
         lastSeenAt: new Date().toISOString(),
         blockedUserIds: [],
         notificationPrefs: defaultNotificationPrefs(),
@@ -2221,21 +2270,32 @@ async function startServer() {
         }
         return;
       }
-      const cookies = parseCookies(request.headers.cookie);
-      const token = url.searchParams.get('token') || cookies[SESSION_COOKIE_NAME];
-      if (!token) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-        socket.destroy();
-        return;
+      const ticket = url.searchParams.get('ticket');
+      let authenticatedUserId: string | null = null;
+      if (ticket) {
+        const ticketHash = hashSessionToken(ticket);
+        const entry = store.wsTickets.get(ticketHash);
+        store.wsTickets.delete(ticketHash);
+        if (entry && entry.expiresAtMs > Date.now() && store.users.has(entry.userId)) {
+          authenticatedUserId = entry.userId;
+        }
+      } else {
+        const cookies = parseCookies(request.headers.cookie);
+        const cookieToken = cookies[SESSION_COOKIE_NAME];
+        if (cookieToken) {
+          const session = store.sessions.get(hashSessionToken(cookieToken));
+          if (session && Date.parse(session.expiresAt) >= Date.now() && store.users.has(session.userId)) {
+            authenticatedUserId = session.userId;
+          }
+        }
       }
-      const session = store.sessions.get(hashSessionToken(token));
-      if (!session || Date.parse(session.expiresAt) < Date.now()) {
+      if (!authenticatedUserId) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit('connection', ws, session.userId);
+        wss.emit('connection', ws, authenticatedUserId!);
       });
     } catch {
       socket.destroy();

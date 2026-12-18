@@ -107,9 +107,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
     setError(null);
     setBusy(true);
     try {
-      const data = await apiFetch<AuthPayload>('/api/auth/enter', {
+      const data = await apiFetch<AuthPayload>('/api/auth/demo', {
         method: 'POST',
-        body: JSON.stringify({ username: demoUsername, password: 'twilight24', intent: 'login' }),
+        body: JSON.stringify({ username: demoUsername }),
       });
       if (data.token) setAuthToken(data.token);
       if (typeof window !== 'undefined' && ['/login', '/signup', '/register', '/recover'].includes(window.location.pathname.toLowerCase())) {

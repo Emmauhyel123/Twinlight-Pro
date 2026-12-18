@@ -17,7 +17,7 @@ import type {
   UserProfile,
   VoiceCallRoomState,
 } from './shared/types';
-import { apiFetch, getAuthToken, playSoftTone, setAuthToken } from './utils/api';
+import { apiFetch, playSoftTone, setAuthToken } from './utils/api';
 import { AmbientBackdrop, FloatingHeartsLayer, TwinlightLogo, type FloatingHeartItem } from './components/AmbientBackdrop';
 import { ArenaView } from './components/ArenaView';
 import { AuthView, PairingView } from './components/AuthView';
@@ -192,9 +192,9 @@ export function App() {
             user: UserProfile;
             couple: CoupleInfo | null;
             rooms?: ChatRoomSummary[];
-          }>('/api/auth/enter', {
+          }>('/api/auth/demo', {
             method: 'POST',
-            body: JSON.stringify({ username: 'maya_lin', password: 'twilight24' }),
+            body: JSON.stringify({ username: 'maya_lin' }),
           });
           if (demo.token) setAuthToken(demo.token);
           setUser(demo.user);
@@ -222,11 +222,22 @@ export function App() {
     let closed = false;
     let reconnectTimer: number | null = null;
 
-    const connect = () => {
+    const connect = async () => {
+      let ticket = '';
+      try {
+        const res = await apiFetch<{ ticket: string }>('/api/auth/ws-ticket', { method: 'POST' });
+        ticket = res.ticket;
+      } catch {
+        if (!closed) {
+          reconnectTimer = window.setTimeout(() => {
+            void connect();
+          }, 2500);
+        }
+        return;
+      }
+      if (closed) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const token = getAuthToken();
-      const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws${qs}`);
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws?ticket=${encodeURIComponent(ticket)}`);
       wsRef.current = ws;
 
       ws.onmessage = (ev) => {
