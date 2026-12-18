@@ -1,5 +1,27 @@
 let inMemoryToken: string | null = null;
 
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? '';
+export const API_BASE_URL = RAW_API_BASE.replace(/\/+$/, '');
+
+export function resolveApiUrl(path: string): string {
+  if (!API_BASE_URL || !path.startsWith('/')) return path;
+  return `${API_BASE_URL}${path}`;
+}
+
+export function resolveWsUrl(ticket: string): string {
+  if (API_BASE_URL) {
+    try {
+      const parsed = new URL(API_BASE_URL);
+      const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${parsed.host}/ws?ticket=${encodeURIComponent(ticket)}`;
+    } catch {
+      // Fall back to current origin if VITE_API_BASE_URL is invalid
+    }
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/ws?ticket=${encodeURIComponent(ticket)}`;
+}
+
 export function setAuthToken(token: string | null) {
   inMemoryToken = token;
 }
@@ -21,10 +43,10 @@ export async function apiFetch<T = unknown>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, {
+  const res = await fetch(resolveApiUrl(url), {
     ...options,
     headers,
-    credentials: 'same-origin',
+    credentials: API_BASE_URL ? 'include' : 'same-origin',
   });
 
   const data = await res.json().catch(() => ({}));
@@ -32,7 +54,7 @@ export async function apiFetch<T = unknown>(
     const serverError = (data as { error?: string }).error;
     if (!serverError && res.status === 404 && url.startsWith('/api/')) {
       throw new Error(
-        `API endpoint ${url} returned 404. Make sure the Twinlight backend server is running and connected on this host.`
+        `API endpoint ${url} returned 404. This host only serves the static frontend—either use the published full-stack app URL, or set VITE_API_BASE_URL to your running Twinlight backend server.`
       );
     }
     throw new Error(serverError || `Request failed (${res.status})`);

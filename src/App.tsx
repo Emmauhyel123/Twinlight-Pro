@@ -17,7 +17,7 @@ import type {
   UserProfile,
   VoiceCallRoomState,
 } from './shared/types';
-import { apiFetch, playSoftTone, setAuthToken } from './utils/api';
+import { apiFetch, playSoftTone, resolveWsUrl, setAuthToken } from './utils/api';
 import { AmbientBackdrop, FloatingHeartsLayer, TwinlightLogo, type FloatingHeartItem } from './components/AmbientBackdrop';
 import { ArenaView } from './components/ArenaView';
 import { AuthView, PairingView } from './components/AuthView';
@@ -236,8 +236,7 @@ export function App() {
         return;
       }
       if (closed) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws?ticket=${encodeURIComponent(ticket)}`);
+      const ws = new WebSocket(resolveWsUrl(ticket));
       wsRef.current = ws;
 
       ws.onmessage = (ev) => {
