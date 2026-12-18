@@ -29,7 +29,13 @@ export async function apiFetch<T = unknown>(
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+    const serverError = (data as { error?: string }).error;
+    if (!serverError && res.status === 404 && url.startsWith('/api/')) {
+      throw new Error(
+        `API endpoint ${url} returned 404. Make sure the Twinlight backend server is running and connected on this host.`
+      );
+    }
+    throw new Error(serverError || `Request failed (${res.status})`);
   }
   return data as T;
 }

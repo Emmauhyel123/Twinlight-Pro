@@ -2172,6 +2172,14 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.get('/favicon.ico', (_req, res) => {
+    res.redirect(301, '/logo.svg');
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
   // ===========================================================================
   // VITE MIDDLEWARE (DEV) OR STATIC DIST (PROD)
   // ===========================================================================
