@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Check, Eye, EyeOff, KeyRound, Sparkles, UserPlus } from 'lucide-react';
+import { Cloud, Copy, Check, Eye, EyeOff, KeyRound, Sparkles, UserPlus } from 'lucide-react';
 import type { CoupleInfo, UserProfile } from '../shared/types';
 import { apiFetch, setAuthToken } from '../utils/api';
 import { TwinlightLogo } from './AmbientBackdrop';
+import { useFirebase } from './FirebaseProvider';
 
 interface AuthPayload {
   token?: string;
@@ -34,6 +35,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
   const [profession, setProfession] = useState('');
   const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const { firebaseUser, cloudBusy, cloudError, signInWithGoogle, signOutFirebase } = useFirebase();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -414,12 +416,45 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
             )}
           </div>
 
-          <div className="mt-8 border-t border-[var(--tl-border)] pt-5">
-            <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-[var(--tl-ink-muted)]">
-              <Sparkles className="h-3.5 w-3.5 text-[var(--tl-gold)]" />
-              Instant demo login (already paired)
-            </p>
-            <div className="grid grid-cols-2 gap-2.5">
+          <div className="mt-8 border-t border-[var(--tl-border)] pt-5 space-y-4">
+            <div>
+              {firebaseUser ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--tl-mint)]/35 bg-[#8cf5d2]/10 px-3.5 py-2.5 text-xs">
+                  <span className="truncate font-semibold text-[#065f46] dark:text-[#8cf5d2]">
+                    Cloud sync linked: {firebaseUser.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={signOutFirebase}
+                    className="shrink-0 font-bold text-[var(--tl-ink)] hover:underline"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy || cloudBusy}
+                  onClick={signInWithGoogle}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--tl-violet)]/45 bg-[#8b6cff]/10 px-4 py-2 text-xs font-bold text-[var(--tl-ink)] transition-colors hover:bg-[#8b6cff]/20 disabled:opacity-50"
+                >
+                  <Cloud className="h-4 w-4 text-[var(--tl-violet)]" />
+                  {cloudBusy ? 'Connecting Google…' : 'Continue with Google (Cloud Sync)'}
+                </button>
+              )}
+              {cloudError && (
+                <p role="alert" className="mt-2 text-xs font-semibold text-[#be185d] dark:text-[#ff9ec1]">
+                  {cloudError}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-[var(--tl-ink-muted)]">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--tl-gold)]" />
+                Instant demo login (already paired)
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={busy}
@@ -436,6 +471,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
               >
                 Liam (Clues)
               </button>
+            </div>
             </div>
           </div>
         </section>

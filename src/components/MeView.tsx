@@ -27,6 +27,7 @@ import type {
 } from '../shared/types';
 import { apiFetch, formatRelativeTime, resizeImageFileToJpeg } from '../utils/api';
 import { Avatar } from './Avatar';
+import { CloudSyncCard } from './CloudSyncCard';
 
 interface MeViewProps {
   user: UserProfile;
@@ -477,6 +478,16 @@ export const MeView: React.FC<MeViewProps> = ({
 
         {/* Appearance, Language, Install & Account Safety (C6 + C12) */}
         <div className="space-y-6 lg:col-span-5">
+          <CloudSyncCard
+            user={user}
+            couple={couple}
+            theme={theme}
+            language={language}
+            onChangeTheme={onChangeTheme}
+            onChangeLanguage={onChangeLanguage}
+            onRestoreStartDate={(date) => setStartDate(date)}
+          />
+
           <section className="tl-glass space-y-4 rounded-3xl p-6">
             <h2 className="font-display text-xl font-semibold">Look &amp; Language</h2>
             <div className="flex items-center justify-between gap-3">
@@ -514,7 +525,7 @@ export const MeView: React.FC<MeViewProps> = ({
                 id="me-lang"
                 value={language}
                 onChange={(e) => onChangeLanguage(e.target.value as AppLanguage)}
-                className="rounded-xl border border-[var(--tl-border)] bg-black/15 px-3 py-2 text-xs font-semibold dark:bg-white/5"
+                className="rounded-xl border border-[var(--tl-border)] bg-white/85 px-3 py-2 text-xs font-semibold dark:bg-white/5"
               >
                 <option value="en">English</option>
                 <option value="fr">Français</option>
@@ -656,7 +667,7 @@ export const MeView: React.FC<MeViewProps> = ({
               aria-label="Prompt difficulty"
               value={newQDiff}
               onChange={(e) => setNewQDiff(e.target.value as DifficultyLevel)}
-              className="rounded-xl border border-[var(--tl-border)] bg-black/15 px-3 py-2.5 text-xs sm:col-span-2 dark:bg-white/5"
+              className="rounded-xl border border-[var(--tl-border)] bg-white/85 px-3 py-2.5 text-xs sm:col-span-2 dark:bg-white/5"
             >
               <option value="Gentle">Gentle</option>
               <option value="Deep">Deep</option>
@@ -667,7 +678,7 @@ export const MeView: React.FC<MeViewProps> = ({
               value={newQText}
               onChange={(e) => setNewQText(e.target.value)}
               placeholder="Write a new prompt (use {p1} and {p2} for professions)…"
-              className="rounded-xl border border-[var(--tl-border)] bg-black/15 px-3.5 py-2.5 text-xs sm:col-span-5 dark:bg-white/5"
+              className="rounded-xl border border-[var(--tl-border)] bg-white/85 px-3.5 py-2.5 text-xs sm:col-span-5 dark:bg-white/5"
             />
             <button type="submit" className="tl-btn-primary rounded-xl px-4 py-2.5 text-xs sm:col-span-2">
               Add prompt

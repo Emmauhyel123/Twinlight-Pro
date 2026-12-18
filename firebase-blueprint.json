@@ -1,0 +1,234 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public profile metadata for a Twinlight user synced to Firestore (zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown in Twinlight.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "petName": {
+          "type": "string",
+          "description": "Affectionate nickname used by partner.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "profession": {
+          "type": "string",
+          "description": "User profession used for cross-disciplinary reflection prompts.",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "mood": {
+          "type": "string",
+          "description": "Current mood status line.",
+          "minLength": 0,
+          "maxLength": 140
+        },
+        "twinlightUsername": {
+          "type": "string",
+          "description": "Optional linked Twinlight username.",
+          "minLength": 0,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]*$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "petName", "profession", "mood", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII document for a Twinlight user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when PII record was last updated."
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Cloud-synced appearance, language, and anniversary preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light"],
+          "description": "Selected visual theme mode."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "fr", "es"],
+          "description": "Selected interface language."
+        },
+        "relationshipStartDate": {
+          "type": "string",
+          "description": "Relationship start date in YYYY-MM-DD format or empty string.",
+          "minLength": 0,
+          "maxLength": 10,
+          "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preferences were last updated."
+        }
+      },
+      "required": ["uid", "theme", "language", "relationshipStartDate", "updatedAt"]
+    },
+    "MemoryRecord": {
+      "title": "MemoryRecord",
+      "description": "A couple memory or milestone synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["lighthouse", "truth_or_dare", "love_notes", "milestone"],
+          "description": "Origin game or milestone type."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "Question prompt or milestone title.",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "entryText": {
+          "type": "string",
+          "description": "Primary memory reflection or note.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Name of the primary author.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "partnerNote": {
+          "type": "string",
+          "description": "Optional partner reply paired with this memory.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "partnerName": {
+          "type": "string",
+          "description": "Optional partner display name.",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "mode": {
+          "type": "string",
+          "description": "Optional game mode label such as Sweet or Flirty.",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Terminal lock state preventing further non-admin edits or deletion."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when memory was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when memory was last updated."
+        }
+      },
+      "required": ["uid", "source", "prompt", "entryText", "authorName", "locked", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Read-only admin authorization marker document managed outside client SDKs.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["uid", "role"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Server-managed admin allowlist markers."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII profile document for each Firebase-authenticated Twinlight user."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII subcollection holding only docId 'info'."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Cloud-synced theme, language, and anniversary settings holding only prefId 'settings'."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryRecord" },
+      "description": "Subcollection of memories and milestones synced to the user's cloud timeline."
+    }
+  }
+}

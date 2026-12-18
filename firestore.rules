@@ -1,0 +1,259 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives (Phase 3) — Strict single-owner isolation
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Pillar 2 — synced with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUserProfileFields(data) {
+      return data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.petName is string
+        && data.petName.size() <= 40
+        && data.profession is string
+        && data.profession.size() <= 60
+        && data.mood is string
+        && data.mood.size() <= 140
+        && (!( 'twinlightUsername' in data ) || (
+          data.twinlightUsername is string
+          && data.twinlightUsername.size() <= 20
+          && data.twinlightUsername.matches('^[a-zA-Z0-9_]*$')
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfileCreate(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'petName', 'profession', 'mood', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'petName', 'profession', 'mood', 'twinlightUsername', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidUserProfileFields(data);
+    }
+
+    function isValidPrivateInfoFields(data) {
+      return data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string
+        && data.email.size() >= 3 && data.email.size() <= 254
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && ('email' in request.auth.token)
+        && data.email == request.auth.token.email
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfoCreate(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidPrivateInfoFields(data);
+    }
+
+    function isValidUserPreferencesFields(data) {
+      return data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.theme is string
+        && (data.theme == 'dark' || data.theme == 'light')
+        && data.language is string
+        && (data.language == 'en' || data.language == 'fr' || data.language == 'es')
+        && data.relationshipStartDate is string
+        && data.relationshipStartDate.size() <= 10
+        && data.relationshipStartDate.matches('^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferencesCreate(data) {
+      return data.keys().hasAll(['uid', 'theme', 'language', 'relationshipStartDate', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'theme', 'language', 'relationshipStartDate', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidUserPreferencesFields(data);
+    }
+
+    function isValidMemoryRecordFields(data) {
+      return data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.source is string
+        && (data.source == 'lighthouse' || data.source == 'truth_or_dare' || data.source == 'love_notes' || data.source == 'milestone')
+        && data.prompt is string
+        && data.prompt.size() >= 1 && data.prompt.size() <= 240
+        && data.entryText is string
+        && data.entryText.size() >= 1 && data.entryText.size() <= 2000
+        && data.authorName is string
+        && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && isOptionalBoundedString(data, 'partnerNote', 2000)
+        && isOptionalBoundedString(data, 'partnerName', 60)
+        && isOptionalBoundedString(data, 'mode', 32)
+        && data.locked is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemoryRecordCreate(data) {
+      return data.keys().hasAll(['uid', 'source', 'prompt', 'entryText', 'authorName', 'locked', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'source', 'prompt', 'entryText', 'authorName', 'partnerNote', 'partnerName', 'mode', 'locked', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && data.locked == false
+        && isValidMemoryRecordFields(data);
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{adminId} — Server-managed role markers (strictly owner-read, no client writes)
+    // -------------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isOwner(adminId);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — Non-PII profile document (strict owner-only read/write)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfileCreate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfileFields(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'petName', 'profession', 'mood', 'twinlightUsername', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // -----------------------------------------------------------------------
+      // /users/{userId}/private/{docId} — Isolated PII (docId == 'info', owner-only)
+      // -----------------------------------------------------------------------
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfoCreate(incoming())
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfoFields(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'info' && isOwner(userId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /users/{userId}/preferences/{prefId} — Cloud settings (prefId == 'settings', owner-only)
+      // -----------------------------------------------------------------------
+      match /preferences/{prefId} {
+        allow get: if isValidId(userId) && isValidId(prefId) && prefId == 'settings' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && isValidId(prefId)
+          && prefId == 'settings'
+          && isOwner(userId)
+          && isValidUserPreferencesCreate(incoming())
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(prefId)
+          && prefId == 'settings'
+          && isOwner(userId)
+          && isValidUserPreferencesFields(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'language', 'relationshipStartDate', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(prefId) && prefId == 'settings' && isOwner(userId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /users/{userId}/memories/{memoryId} — Synced timeline subcollection (owner-only)
+      // -----------------------------------------------------------------------
+      match /memories/{memoryId} {
+        allow get: if isValidId(userId) && isValidId(memoryId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().uid == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(memoryId)
+          && isOwner(userId)
+          && isValidMemoryRecordCreate(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(memoryId)
+          && isOwner(userId)
+          && isValidMemoryRecordFields(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().locked != true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['prompt', 'entryText', 'partnerNote', 'partnerName', 'mode', 'locked', 'updatedAt']);
+
+        allow delete: if isValidId(userId)
+          && isValidId(memoryId)
+          && isOwner(userId)
+          && existing().locked != true;
+      }
+    }
+  }
+}
