@@ -23,7 +23,7 @@ import {
   UPLOAD_RATE_LIMIT,
   validatePassword,
   validateUsername,
-} from './src/shared/rules';
+} from './src/shared/rules.ts';
 import type {
   ArenaGameType,
   ChatMessage,
@@ -34,7 +34,7 @@ import type {
   QuestionBankItem,
   TodChoice,
   TodMode,
-} from './src/shared/types';
+} from './src/shared/types.ts';
 import {
   defaultNotificationPrefs,
   generateInviteCode,
@@ -45,7 +45,7 @@ import {
   verifyMediaSignature,
   type StoredSession,
   type StoredUser,
-} from './src/server/store';
+} from './src/server/store.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -123,7 +123,11 @@ function parseCookies(header?: string): Record<string, string> {
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    out[k] = decodeURIComponent(v);
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
   }
   return out;
 }
@@ -416,7 +420,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/enter', async (req, res) => {
-    const { username, password, profession } = req.body ?? {};
+    const { username, password, profession, intent } = req.body ?? {};
     const uErr = validateUsername(String(username ?? ''));
     if (uErr) {
       res.status(400).json({ error: uErr });
@@ -437,6 +441,12 @@ async function startServer() {
     let recoveryCodeOnce: string | null = null;
 
     if (existingId) {
+      if (intent === 'signup') {
+        res.status(409).json({
+          error: `Username "@${cleanUsername}" already exists. Switch to Log In to enter.`,
+        });
+        return;
+      }
       const found = store.users.get(existingId)!;
       const valid = await bcrypt.compare(String(password), found.passwordHash);
       if (!valid) {
@@ -445,6 +455,12 @@ async function startServer() {
       }
       user = found;
     } else {
+      if (intent === 'login') {
+        res.status(404).json({
+          error: `No account found for "@${cleanUsername}". Switch to Create Account to register.`,
+        });
+        return;
+      }
       isNewAccount = true;
       recoveryCodeOnce = generateRecoveryCode();
       const [passwordHash, recoveryCodeHash] = await Promise.all([
@@ -2058,9 +2074,16 @@ async function startServer() {
     res.json({ report: rep });
   });
 
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
   // ===========================================================================
   // VITE MIDDLEWARE (DEV) OR STATIC DIST (PROD)
   // ===========================================================================
+
+  let viteInstance: Awaited<ReturnType<(typeof import('vite'))['createServer']>> | null = null;
+  const hmrDisabled = process.env.DISABLE_HMR === 'true';
 
   if (process.env.NODE_ENV === 'production') {
     app.use(express.static(path.join(__dirname, 'dist')));
@@ -2069,11 +2092,15 @@ async function startServer() {
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    viteInstance = await createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: !hmrDisabled,
+      },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+    app.use(viteInstance.middlewares);
   }
 
   // ===========================================================================
@@ -2084,26 +2111,33 @@ async function startServer() {
   const wss = new WebSocketServer({ noServer: true });
 
   server.on('upgrade', (request, socket, head) => {
-    const url = new URL(request.url || '/', 'http://localhost:3000');
-    if (url.pathname !== '/ws') {
-      return;
-    }
-    const cookies = parseCookies(request.headers.cookie);
-    const token = url.searchParams.get('token') || cookies[SESSION_COOKIE_NAME];
-    if (!token) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    try {
+      const url = new URL(request.url || '/', 'http://localhost:3000');
+      if (url.pathname !== '/ws') {
+        if (hmrDisabled) {
+          socket.destroy();
+        }
+        return;
+      }
+      const cookies = parseCookies(request.headers.cookie);
+      const token = url.searchParams.get('token') || cookies[SESSION_COOKIE_NAME];
+      if (!token) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      const session = store.sessions.get(hashSessionToken(token));
+      if (!session || Date.parse(session.expiresAt) < Date.now()) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, session.userId);
+      });
+    } catch {
       socket.destroy();
-      return;
     }
-    const session = store.sessions.get(hashSessionToken(token));
-    if (!session || Date.parse(session.expiresAt) < Date.now()) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      wss.emit('connection', ws, session.userId);
-    });
   });
 
   wss.on('connection', (ws: WebSocket, userId: string) => {
@@ -2170,10 +2204,41 @@ async function startServer() {
     });
   });
 
-  const PORT = Number(process.env.PORT) || 3000;
-  server.listen(PORT, '0.0.0.0', () => {
+  const resolvePort = (): number => {
+    const portFlagIdx = process.argv.indexOf('--port');
+    if (portFlagIdx !== -1 && process.argv[portFlagIdx + 1]) {
+      const parsed = Number(process.argv[portFlagIdx + 1]);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    const eqArg = process.argv.find((arg) => arg.startsWith('--port='));
+    if (eqArg) {
+      const parsed = Number(eqArg.split('=')[1]);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    const envPort = Number(process.env.PORT);
+    const nginxPort = Number(process.env.NGINX_PORT);
+    if (Number.isFinite(envPort) && envPort > 0 && envPort !== nginxPort) {
+      return envPort;
+    }
+    return Number(process.env.DEFAULT_APP_PORT) || 3000;
+  };
+
+  const PORT = resolvePort();
+  server.listen(PORT, () => {
     console.log(`Twinlight server listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = () => {
+    for (const client of wss.clients) {
+      client.terminate();
+    }
+    wss.close();
+    viteInstance?.close().catch(() => {});
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1500).unref();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 startServer().catch((err) => {

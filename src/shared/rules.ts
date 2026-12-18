@@ -11,7 +11,7 @@ import type {
   QuestionBankItem,
   TruthOrDareClientView,
   TruthOrDareState,
-} from './types';
+} from './types.ts';
 
 export const LIGHTHOUSE_DIALS: LighthouseDialKey[] = ['lamp', 'tide', 'wind', 'fog'];
 export const LIGHTHOUSE_TOLERANCE = 5;

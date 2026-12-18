@@ -453,6 +453,9 @@ export function App() {
     setCouple(null);
     setRooms([]);
     setRecoveryCode(null);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', '/login');
+    }
   };
 
   const handleSendTyping = (roomId: string, isTyping: boolean) => {

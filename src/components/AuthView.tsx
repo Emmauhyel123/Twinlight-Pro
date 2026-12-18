@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Copy, Check, KeyRound, Sparkles, UserPlus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Copy, Check, Eye, EyeOff, KeyRound, Sparkles, UserPlus } from 'lucide-react';
 import type { CoupleInfo, UserProfile } from '../shared/types';
 import { apiFetch, setAuthToken } from '../utils/api';
 import { TwinlightLogo } from './AmbientBackdrop';
@@ -17,26 +17,54 @@ interface AuthViewProps {
   onAuthenticated: (payload: AuthPayload) => void;
 }
 
+function modeFromPathname(pathname: string): 'login' | 'signup' | 'recover' {
+  const clean = pathname.toLowerCase();
+  if (clean === '/signup' || clean === '/register') return 'signup';
+  if (clean === '/recover' || clean === '/forgot-password') return 'recover';
+  return 'login';
+}
+
 export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
-  const [mode, setMode] = useState<'enter' | 'recover'>('enter');
+  const [mode, setMode] = useState<'login' | 'signup' | 'recover'>(() =>
+    typeof window !== 'undefined' ? modeFromPathname(window.location.pathname) : 'login'
+  );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [profession, setProfession] = useState('');
   const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const handleEnter = async (e: React.FormEvent) => {
+  useEffect(() => {
+    const onPopState = () => {
+      setMode(modeFromPathname(window.location.pathname));
+      setError(null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setBusy(true);
     try {
+      const intent = mode === 'signup' ? 'signup' : 'login';
       const data = await apiFetch<AuthPayload>('/api/auth/enter', {
         method: 'POST',
-        body: JSON.stringify({ username, password, profession }),
+        body: JSON.stringify({
+          username,
+          password,
+          profession: mode === 'signup' ? profession : undefined,
+          intent,
+        }),
       });
       if (data.token) setAuthToken(data.token);
+      if (typeof window !== 'undefined' && ['/login', '/signup', '/register', '/recover', '/forgot-password'].includes(window.location.pathname.toLowerCase())) {
+        window.history.replaceState(null, '', '/');
+      }
       onAuthenticated(data);
     } catch (err) {
       setError((err as Error).message);
@@ -59,6 +87,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
         }),
       });
       if (data.token) setAuthToken(data.token);
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', '/');
+      }
       onAuthenticated({
         ...data,
         recoveryCode: data.newRecoveryCode ?? null,
@@ -76,14 +107,28 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
     try {
       const data = await apiFetch<AuthPayload>('/api/auth/enter', {
         method: 'POST',
-        body: JSON.stringify({ username: demoUsername, password: 'twilight24' }),
+        body: JSON.stringify({ username: demoUsername, password: 'twilight24', intent: 'login' }),
       });
       if (data.token) setAuthToken(data.token);
+      if (typeof window !== 'undefined' && ['/login', '/signup', '/register', '/recover'].includes(window.location.pathname.toLowerCase())) {
+        window.history.replaceState(null, '', '/');
+      }
       onAuthenticated(data);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const switchMode = (next: 'login' | 'signup' | 'recover') => {
+    setMode(next);
+    setError(null);
+    if (typeof window !== 'undefined') {
+      const targetPath = next === 'signup' ? '/signup' : next === 'recover' ? '/recover' : '/login';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(null, '', targetPath);
+      }
     }
   };
 
@@ -127,31 +172,68 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
           </div>
         </section>
 
-        {/* Right sign-in / sign-up glass card */}
+        {/* Right Log In / Sign Up glass card */}
         <section className="tl-glass-strong flex flex-col justify-between rounded-3xl p-7 sm:p-9 lg:col-span-5">
           <div>
-            <div className="mb-6 flex items-center justify-between gap-2">
+            {mode !== 'recover' ? (
+              <div
+                role="tablist"
+                aria-label="Authentication page"
+                className="mb-6 grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--tl-border)] bg-black/10 p-1.5 dark:bg-black/30"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'login'}
+                  onClick={() => switchMode('login')}
+                  className={`min-h-[42px] rounded-xl px-4 py-2 text-xs font-extrabold tracking-wide transition-shadow whitespace-nowrap ${
+                    mode === 'login'
+                      ? 'bg-gradient-to-r from-[#ff7aa8] to-[#ffd37a] text-[#140a24] shadow-md'
+                      : 'text-[var(--tl-ink-soft)] hover:text-[var(--tl-ink)]'
+                  }`}
+                >
+                  Log In
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'signup'}
+                  onClick={() => switchMode('signup')}
+                  className={`min-h-[42px] rounded-xl px-4 py-2 text-xs font-extrabold tracking-wide transition-shadow whitespace-nowrap ${
+                    mode === 'signup'
+                      ? 'bg-gradient-to-r from-[#ff7aa8] to-[#ffd37a] text-[#140a24] shadow-md'
+                      : 'text-[var(--tl-ink-soft)] hover:text-[var(--tl-ink)]'
+                  }`}
+                >
+                  Sign Up
+                </button>
+              </div>
+            ) : null}
+
+            <div className="mb-5 flex items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-semibold">
-                {mode === 'enter' ? 'Step inside' : 'Reset with recovery code'}
+                {mode === 'login'
+                  ? 'Log in to Twinlight'
+                  : mode === 'signup'
+                    ? 'Create your account'
+                    : 'Reset with recovery code'}
               </h2>
               <button
                 type="button"
-                onClick={() => {
-                  setMode(mode === 'enter' ? 'recover' : 'enter');
-                  setError(null);
-                }}
+                onClick={() => switchMode(mode === 'recover' ? 'login' : 'recover')}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--tl-rose)] hover:underline whitespace-nowrap shrink-0"
               >
                 <KeyRound className="h-3.5 w-3.5" />
-                {mode === 'enter' ? 'Forgot password?' : 'Back to sign in'}
+                {mode === 'recover' ? 'Back to Log In' : 'Forgot password?'}
               </button>
             </div>
 
-            {mode === 'enter' ? (
-              <form onSubmit={handleEnter} className="space-y-4" noValidate>
+            {mode !== 'recover' ? (
+              <form onSubmit={handleAuthSubmit} className="space-y-4" noValidate>
                 <p className="text-xs leading-relaxed text-[var(--tl-ink-muted)]">
-                  New here? Pick any username and password to create your account automatically.
-                  Returning? Enter the same username and password.
+                  {mode === 'login'
+                    ? 'Welcome back. Enter your existing username and password to sign into your couple space.'
+                    : 'New here? Pick a username and password — you will receive a one-time recovery code and a pairing code for your partner.'}
                 </p>
 
                 <div>
@@ -164,49 +246,63 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="e.g. clara_moon"
+                    placeholder={mode === 'login' ? 'e.g. maya_lin' : 'e.g. clara_moon'}
                     required
-                    className="w-full rounded-xl border border-[var(--tl-border)] bg-black/15 px-4 py-3 text-sm text-[var(--tl-ink)] placeholder:text-[var(--tl-ink-muted)] focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
+                    className="w-full rounded-xl border border-[var(--tl-border)] bg-white/85 px-4 py-3 text-sm text-[var(--tl-ink)] placeholder:text-[var(--tl-ink-muted)] focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
                   />
-                  <span className="mt-1 block text-[11px] text-[var(--tl-ink-muted)]">
-                    3–20 letters, numbers, or underscores
-                  </span>
+                  {mode === 'signup' && (
+                    <span className="mt-1 block text-[11px] text-[var(--tl-ink-muted)]">
+                      3–20 letters, numbers, or underscores
+                    </span>
+                  )}
                 </div>
 
                 <div>
                   <label htmlFor="tl-password" className="mb-1.5 block text-xs font-semibold text-[var(--tl-ink-soft)]">
                     Password
                   </label>
-                  <input
-                    id="tl-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 6 characters"
-                    required
-                    className="w-full rounded-xl border border-[var(--tl-border)] bg-black/15 px-4 py-3 text-sm text-[var(--tl-ink)] placeholder:text-[var(--tl-ink-muted)] focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
-                  />
+                  <div className="relative">
+                    <input
+                      id="tl-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={mode === 'login' ? 'Enter your password' : 'At least 6 characters'}
+                      required
+                      className="w-full rounded-xl border border-[var(--tl-border)] bg-white/85 px-4 py-3 pr-11 text-sm text-[var(--tl-ink)] placeholder:text-[var(--tl-ink-muted)] focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[var(--tl-ink-muted)] hover:text-[var(--tl-ink)]"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
 
-                <div>
-                  <label htmlFor="tl-profession" className="mb-1.5 block text-xs font-semibold text-[var(--tl-ink-soft)]">
-                    What do you do? <span className="font-normal text-[var(--tl-ink-muted)]">(optional)</span>
-                  </label>
-                  <input
-                    id="tl-profession"
-                    type="text"
-                    value={profession}
-                    onChange={(e) => setProfession(e.target.value)}
-                    placeholder="e.g. Nurse, Architect, Teacher, Musician"
-                    className="w-full rounded-xl border border-[var(--tl-border)] bg-black/15 px-4 py-3 text-sm text-[var(--tl-ink)] placeholder:text-[var(--tl-ink-muted)] focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
-                  />
-                </div>
+                {mode === 'signup' && (
+                  <div>
+                    <label htmlFor="tl-profession" className="mb-1.5 block text-xs font-semibold text-[var(--tl-ink-soft)]">
+                      What do you do? <span className="font-normal text-[var(--tl-ink-muted)]">(optional)</span>
+                    </label>
+                    <input
+                      id="tl-profession"
+                      type="text"
+                      value={profession}
+                      onChange={(e) => setProfession(e.target.value)}
+                      placeholder="e.g. Nurse, Architect, Teacher, Musician"
+                      className="w-full rounded-xl border border-[var(--tl-border)] bg-white/85 px-4 py-3 text-sm text-[var(--tl-ink)] placeholder:text-[var(--tl-ink-muted)] focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
+                    />
+                  </div>
+                )}
 
                 {error && (
                   <div
                     role="alert"
-                    className="rounded-xl border border-[#ff7aa8]/40 bg-[#ff7aa8]/10 px-4 py-2.5 text-xs font-semibold text-[#ff9ec1]"
+                    className="rounded-xl border border-[#ff7aa8]/45 bg-[#ff7aa8]/12 px-4 py-2.5 text-xs font-semibold text-[#be185d] dark:text-[#ff9ec1]"
                   >
                     {error}
                   </div>
@@ -217,8 +313,40 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                   disabled={busy}
                   className="tl-btn-primary mt-2 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm"
                 >
-                  {busy ? 'Opening Twinlight…' : 'Enter Twinlight'}
+                  {busy
+                    ? mode === 'login'
+                      ? 'Logging in…'
+                      : 'Creating account…'
+                    : mode === 'login'
+                      ? 'Log In'
+                      : 'Sign Up'}
                 </button>
+
+                <p className="pt-1 text-center text-xs text-[var(--tl-ink-muted)]">
+                  {mode === 'login' ? (
+                    <>
+                      Don&apos;t have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchMode('signup')}
+                        className="font-bold text-[var(--tl-rose)] hover:underline"
+                      >
+                        Sign up
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      Already have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchMode('login')}
+                        className="font-bold text-[var(--tl-rose)] hover:underline"
+                      >
+                        Log in
+                      </button>
+                    </>
+                  )}
+                </p>
               </form>
             ) : (
               <form onSubmit={handleRecover} className="space-y-4" noValidate>
@@ -236,7 +364,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Your username"
                     required
-                    className="w-full rounded-xl border border-[var(--tl-border)] bg-black/15 px-4 py-3 text-sm focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
+                    className="w-full rounded-xl border border-[var(--tl-border)] bg-white/85 px-4 py-3 text-sm focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
                   />
                 </div>
                 <div>
@@ -250,7 +378,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                     onChange={(e) => setRecoveryCodeInput(e.target.value)}
                     placeholder="TWLN-XXXX-XXXX"
                     required
-                    className="font-mono w-full rounded-xl border border-[var(--tl-border)] bg-black/15 px-4 py-3 text-sm uppercase focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
+                    className="font-mono w-full rounded-xl border border-[var(--tl-border)] bg-white/85 px-4 py-3 text-sm uppercase focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
                   />
                 </div>
                 <div>
@@ -264,13 +392,13 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="At least 6 characters"
                     required
-                    className="w-full rounded-xl border border-[var(--tl-border)] bg-black/15 px-4 py-3 text-sm focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
+                    className="w-full rounded-xl border border-[var(--tl-border)] bg-white/85 px-4 py-3 text-sm focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
                   />
                 </div>
                 {error && (
                   <div
                     role="alert"
-                    className="rounded-xl border border-[#ff7aa8]/40 bg-[#ff7aa8]/10 px-4 py-2.5 text-xs font-semibold text-[#ff9ec1]"
+                    className="rounded-xl border border-[#ff7aa8]/45 bg-[#ff7aa8]/12 px-4 py-2.5 text-xs font-semibold text-[#be185d] dark:text-[#ff9ec1]"
                   >
                     {error}
                   </div>
@@ -280,7 +408,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                   disabled={busy}
                   className="tl-btn-primary mt-2 flex min-h-[48px] w-full items-center justify-center rounded-2xl px-6 py-3 text-sm"
                 >
-                  {busy ? 'Resetting…' : 'Reset password & enter'}
+                  {busy ? 'Resetting…' : 'Reset password & log in'}
                 </button>
               </form>
             )}
@@ -289,14 +417,14 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
           <div className="mt-8 border-t border-[var(--tl-border)] pt-5">
             <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-[var(--tl-ink-muted)]">
               <Sparkles className="h-3.5 w-3.5 text-[var(--tl-gold)]" />
-              Explore a paired couple right away
+              Instant demo login (already paired)
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => quickDemoLogin('maya_lin')}
-                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--tl-border)] bg-white/5 px-3 py-2 text-xs font-semibold text-[var(--tl-ink)] transition-colors hover:border-[var(--tl-rose)]/60 hover:bg-white/10"
+                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--tl-border)] bg-black/5 px-3 py-2 text-xs font-semibold text-[var(--tl-ink)] transition-colors hover:border-[var(--tl-rose)]/60 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
               >
                 Maya (Dials)
               </button>
@@ -304,7 +432,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
                 type="button"
                 disabled={busy}
                 onClick={() => quickDemoLogin('liam_hart')}
-                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--tl-border)] bg-white/5 px-3 py-2 text-xs font-semibold text-[var(--tl-ink)] transition-colors hover:border-[var(--tl-gold)]/60 hover:bg-white/10"
+                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--tl-border)] bg-black/5 px-3 py-2 text-xs font-semibold text-[var(--tl-ink)] transition-colors hover:border-[var(--tl-gold)]/60 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
               >
                 Liam (Clues)
               </button>
@@ -505,7 +633,7 @@ export const PairingView: React.FC<PairingViewProps> = ({
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="e.g. TWIN-7K4M"
-                className="font-mono mt-4 w-full rounded-xl border border-[var(--tl-border)] bg-black/15 px-4 py-3 text-sm uppercase tracking-wider focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
+                className="font-mono mt-4 w-full rounded-xl border border-[var(--tl-border)] bg-white/85 px-4 py-3 text-sm uppercase tracking-wider text-[var(--tl-ink)] focus:border-[var(--tl-rose)] focus:outline-none dark:bg-white/5"
               />
             </div>
             <button
@@ -521,7 +649,7 @@ export const PairingView: React.FC<PairingViewProps> = ({
         {error && (
           <div
             role="alert"
-            className="mt-5 rounded-xl border border-[#ff7aa8]/40 bg-[#ff7aa8]/10 px-4 py-2.5 text-xs font-semibold text-[#ff9ec1]"
+            className="mt-5 rounded-xl border border-[#ff7aa8]/45 bg-[#ff7aa8]/12 px-4 py-2.5 text-xs font-semibold text-[#be185d] dark:text-[#ff9ec1]"
           >
             {error}
           </div>

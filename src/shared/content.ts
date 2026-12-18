@@ -1,4 +1,4 @@
-import type { DifficultyLevel, QuestionBankItem } from './types';
+import type { DifficultyLevel, QuestionBankItem } from './types.ts';
 
 export interface ArenaQuestionTemplate {
   id: string;

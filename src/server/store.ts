@@ -6,14 +6,14 @@ import {
   ARENA_RAPID_STORY,
   ARENA_SYNC_QUESTIONS,
   buildInitialQuestionBank,
-} from '../shared/content';
+} from '../shared/content.ts';
 import {
   calculateDialCellsLit,
   generateLighthouseClue,
   isLighthouseSolved,
   LIGHTHOUSE_DIALS,
   selectNextCrossDisciplinaryPrompt,
-} from '../shared/rules';
+} from '../shared/rules.ts';
 import type {
   ArenaGameType,
   ArenaMatchServer,
@@ -34,7 +34,7 @@ import type {
   TruthOrDareState,
   UserProfile,
   VoiceCallRoomState,
-} from '../shared/types';
+} from '../shared/types.ts';
 
 export interface StoredUser {
   id: string;
