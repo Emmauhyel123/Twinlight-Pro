@@ -1,4 +1,4 @@
-export type NavTab = 'play' | 'arena' | 'chat' | 'memories' | 'me';
+export type NavTab = 'play' | 'arena' | 'chat' | 'us' | 'memories' | 'me';
 export type ThemeMode = 'dark' | 'light';
 export type AppLanguage = 'en' | 'fr' | 'es';
 export type DifficultyLevel = 'Gentle' | 'Deep' | 'Playful';
@@ -353,9 +353,10 @@ export interface VoiceCallRoomState {
 export interface MemoryItem {
   id: string;
   coupleId: string;
-  source: 'lighthouse' | 'truth_or_dare' | 'love_notes' | 'milestone';
+  source: 'lighthouse' | 'truth_or_dare' | 'love_notes' | 'milestone' | 'bucket_list' | 'canvas';
   prompt: string;
   createdAt: string;
+  imageDataUrl?: string;
   entries: Array<{
     userId: string;
     authorName: string;
@@ -389,4 +390,163 @@ export interface ChatReport {
   reason: string;
   createdAt: string;
   resolved: boolean;
+}
+
+// =============================================================================
+// SWEET SANCTUARY ("US") & EXTRA COUPLE FEATURES
+// =============================================================================
+
+export type LoveJarCategory = 'sweet' | 'memory' | 'promise' | 'spicy' | 'gratitude';
+
+export interface LoveJarNote {
+  id: string;
+  coupleId: string;
+  authorId: string;
+  authorName: string;
+  category: LoveJarCategory;
+  text: string;
+  pinned: boolean;
+  createdAt: string;
+}
+
+export type CouponStatus = 'available' | 'redeemed' | 'fulfilled';
+
+export interface LoveCoupon {
+  id: string;
+  coupleId: string;
+  createdByUserId: string;
+  createdByName: string;
+  title: string;
+  description: string;
+  status: CouponStatus;
+  redeemedAt: string | null;
+  redeemedByName: string | null;
+  fulfilledAt: string | null;
+  createdAt: string;
+}
+
+export type BucketCategory = 'date' | 'travel' | 'cozy' | 'milestone';
+
+export interface BucketListItem {
+  id: string;
+  coupleId: string;
+  title: string;
+  category: BucketCategory;
+  note: string;
+  completed: boolean;
+  completedAt: string | null;
+  completedByName: string | null;
+  addedByName: string;
+  createdAt: string;
+}
+
+export interface TimeCapsuleItem {
+  id: string;
+  coupleId: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  body: string;
+  unlockAt: string | null;
+  openWhen: string | null;
+  openedAt: string | null;
+  createdAt: string;
+}
+
+export interface TimeCapsuleClientItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  body: string | null; // Hidden server-side until unlocked
+  unlocked: boolean;
+  unlockAt: string | null;
+  openWhen: string | null;
+  openedAt: string | null;
+  createdAt: string;
+}
+
+export interface MoodOption {
+  id: string;
+  label: string;
+  emoji: string;
+}
+
+export interface PingPreset {
+  id: string;
+  label: string;
+  message: string;
+}
+
+export interface SweetRitualPing {
+  id: string;
+  fromUserId: string;
+  fromName: string;
+  presetId: string;
+  label: string;
+  message: string;
+  at: string;
+}
+
+export interface PartnerMoodState {
+  moodId: string;
+  label: string;
+  emoji: string;
+  note: string;
+  updatedAt: string;
+}
+
+export type QuickChoiceGameKey = 'this_or_that' | 'would_you_rather';
+
+export interface QuickChoiceRoundState {
+  gameKey: QuickChoiceGameKey;
+  roundIndex: number;
+  totalMatches: number;
+  totalPlayed: number;
+  prompt: string;
+  optionA: string;
+  optionB: string;
+  picks: Record<string, 'a' | 'b'>;
+  revealed: boolean;
+  matched: boolean;
+}
+
+export interface QuickChoiceClientView {
+  gameKey: QuickChoiceGameKey;
+  roundIndex: number;
+  totalMatches: number;
+  totalPlayed: number;
+  prompt: string;
+  optionA: string;
+  optionB: string;
+  myPick: 'a' | 'b' | null;
+  partnerPicked: boolean;
+  partnerPick: 'a' | 'b' | null;
+  revealed: boolean;
+  matched: boolean;
+}
+
+export interface CanvasPoint {
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+}
+
+export interface CanvasStroke {
+  id: string;
+  userId: string;
+  color: string;
+  size: number;
+  eraser?: boolean;
+  points: CanvasPoint[];
+}
+
+export interface SweetSanctuaryOverview {
+  jarNotes: LoveJarNote[];
+  coupons: LoveCoupon[];
+  bucketItems: BucketListItem[];
+  capsules: TimeCapsuleClientItem[];
+  moodsByUserId: Record<string, PartnerMoodState>;
+  recentPings: SweetRitualPing[];
+  pingCountToday: number;
+  relationshipStartDate: string | null;
 }

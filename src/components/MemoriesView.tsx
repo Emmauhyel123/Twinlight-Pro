@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
-import { BookHeart, Cloud, CloudCheck, Lock, Plus, Search, Trash2, UploadCloud, X } from 'lucide-react';
+import { BookHeart, Cloud, CloudCheck, Lock, Plus, Search, Shuffle, Trash2, UploadCloud, X } from 'lucide-react';
+import { pickRandomIndex } from '../shared/sweetRules';
 import type { MemoryItem } from '../shared/types';
 import { apiFetch } from '../utils/api';
 import {
@@ -29,14 +30,19 @@ const SOURCE_LABELS: Record<MemoryItem['source'], string> = {
   truth_or_dare: 'Truth or Dare',
   love_notes: 'Love Notes',
   milestone: 'Milestone',
+  bucket_list: 'Bucket List',
+  canvas: 'Love Canvas',
 };
 
 function toCloudMemoryInput(mem: MemoryItem): CloudMemoryInput {
   const first = mem.entries[0];
   const second = mem.entries[1];
+  // Map extended local sources to 'milestone' so deployed strict firestore.rules stay valid
+  const safeSource: CloudMemoryInput['source'] =
+    mem.source === 'bucket_list' || mem.source === 'canvas' ? 'milestone' : mem.source;
   return {
     id: mem.id,
-    source: mem.source,
+    source: safeSource,
     prompt: mem.prompt,
     entryText: first?.text || mem.prompt,
     authorName: first?.authorName || 'Partner',
@@ -66,6 +72,15 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   const [newTitle, setNewTitle] = useState('');
   const [newText, setNewText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [throwback, setThrowback] = useState<MemoryItem | null>(null);
+  const [lastThrowbackIdx, setLastThrowbackIdx] = useState(-1);
+
+  const handlePickThrowback = () => {
+    if (memories.length === 0) return;
+    const idx = pickRandomIndex(memories.length, lastThrowbackIdx);
+    setLastThrowbackIdx(idx);
+    setThrowback(memories[idx]);
+  };
 
   const loadMemories = useCallback(async () => {
     const data = await apiFetch<{ memories: MemoryItem[] }>('/api/memories');
@@ -86,11 +101,14 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
       return;
     }
 
+    const cloudFilter: 'all' | CloudMemoryInput['source'] =
+      filter === 'bucket_list' || filter === 'canvas' ? 'milestone' : filter;
+
     let cancelled = false;
     setCloudLoading(true);
     Promise.all([
-      fetchCloudMemoriesPage(firebaseUid, { source: filter, pageSize: MEMORIES_PAGE_SIZE }),
-      getCloudMemoryCount(firebaseUid, filter),
+      fetchCloudMemoriesPage(firebaseUid, { source: cloudFilter, pageSize: MEMORIES_PAGE_SIZE }),
+      getCloudMemoryCount(firebaseUid, cloudFilter),
     ])
       .then(([page, count]) => {
         if (cancelled) return;
@@ -150,8 +168,10 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
     if (!firebaseUid || !cloudCursor || cloudLoading) return;
     setCloudLoading(true);
     try {
+      const cloudFilter: 'all' | CloudMemoryInput['source'] =
+        filter === 'bucket_list' || filter === 'canvas' ? 'milestone' : filter;
       const page = await fetchCloudMemoriesPage(firebaseUid, {
-        source: filter,
+        source: cloudFilter,
         pageSize: MEMORIES_PAGE_SIZE,
         cursor: cloudCursor,
       });
@@ -264,6 +284,16 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {memories.length > 0 && (
+              <button
+                type="button"
+                onClick={handlePickThrowback}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-2xl border border-[#ffd37a]/45 bg-[#140a24]/75 px-4 py-2 text-xs font-bold text-[#ffd37a] backdrop-blur-sm hover:bg-[#ffd37a]/15 whitespace-nowrap"
+              >
+                <Shuffle className="h-4 w-4" />
+                Relive a moment
+              </button>
+            )}
             {firebaseUid && unsyncedFiltered.length > 1 && (
               <button
                 type="button"
@@ -286,6 +316,51 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
           </div>
         </div>
       </div>
+
+      {throwback && (
+        <section className="tl-glass tl-flip-in rounded-3xl border border-[var(--tl-gold)]/45 bg-[#ffd37a]/8 p-6 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-[var(--tl-gold)]">
+              Memory Throwback · {SOURCE_LABELS[throwback.source]} ·{' '}
+              {new Date(throwback.createdAt).toLocaleDateString()}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePickThrowback}
+                className="rounded-xl border border-[var(--tl-border)] bg-white/10 px-3 py-1 text-[11px] font-bold hover:bg-white/15"
+              >
+                Another one
+              </button>
+              <button
+                type="button"
+                aria-label="Close throwback"
+                onClick={() => setThrowback(null)}
+                className="rounded-lg p-1 hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <h2 className="font-display text-xl font-semibold leading-snug">{throwback.prompt}</h2>
+          {throwback.imageDataUrl && (
+            <img
+              src={throwback.imageDataUrl}
+              alt={throwback.prompt}
+              referrerPolicy="no-referrer"
+              className="max-h-64 w-full rounded-2xl border border-[var(--tl-border)] bg-[#180c2b] object-contain"
+            />
+          )}
+          <div className={`grid gap-3 ${throwback.entries.length > 1 ? 'md:grid-cols-2' : 'grid-cols-1'}`}>
+            {throwback.entries.map((entry, idx) => (
+              <div key={idx} className="rounded-2xl border border-[var(--tl-border)] bg-white/5 p-3.5 text-sm">
+                <span className="text-xs font-bold text-[var(--tl-rose)]">{entry.authorName}</span>
+                <p className="mt-1 leading-relaxed">{entry.text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {showAdd && (
         <form onSubmit={handleAddMilestone} className="tl-glass rounded-3xl p-6 space-y-4">
@@ -331,7 +406,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
       {/* Filter Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="tl-glass inline-flex flex-wrap gap-1 rounded-2xl p-1">
-          {(['all', 'lighthouse', 'love_notes', 'truth_or_dare', 'milestone'] as const).map((key) => (
+          {(['all', 'lighthouse', 'love_notes', 'truth_or_dare', 'bucket_list', 'canvas', 'milestone'] as const).map((key) => (
             <button
               key={key}
               type="button"
@@ -447,6 +522,15 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
               </div>
 
               <h2 className="font-display mt-2 text-xl font-semibold leading-snug">{mem.prompt}</h2>
+
+              {mem.imageDataUrl && (
+                <img
+                  src={mem.imageDataUrl}
+                  alt={mem.prompt}
+                  referrerPolicy="no-referrer"
+                  className="mt-4 max-h-80 w-full rounded-2xl border border-[var(--tl-border)] bg-[#180c2b] object-contain"
+                />
+              )}
 
               <div
                 className={`mt-4 grid gap-4 ${

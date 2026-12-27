@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Mic, MicOff, PhoneCall, PhoneOff, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Heart, Mic, MicOff, PhoneCall, PhoneOff, Volume2, X } from 'lucide-react';
 import { calculateAnniversaryStats } from '../shared/rules';
 import type { UserProfile, VoiceCallRoomState } from '../shared/types';
 import { apiFetch, formatRelativeTime } from '../utils/api';
@@ -89,12 +89,15 @@ export const ProfileViewerModal: React.FC<ProfileModalProps> = ({ userId, onClos
   );
 };
 
+type SoundscapeMode = 'off' | 'rain' | 'ocean' | 'crackle';
+
 interface ActiveCallBarProps {
   call: VoiceCallRoomState;
   muted: boolean;
   reconnecting: boolean;
   onToggleMute: () => void;
   onLeave: () => void;
+  onSendLove?: () => void;
 }
 
 export const ActiveCallBar: React.FC<ActiveCallBarProps> = ({
@@ -103,8 +106,11 @@ export const ActiveCallBar: React.FC<ActiveCallBarProps> = ({
   reconnecting,
   onToggleMute,
   onLeave,
+  onSendLove,
 }) => {
   const [elapsed, setElapsed] = useState(0);
+  const [soundscape, setSoundscape] = useState<SoundscapeMode>('off');
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
     const update = () =>
@@ -114,6 +120,80 @@ export const ActiveCallBar: React.FC<ActiveCallBarProps> = ({
     return () => window.clearInterval(id);
   }, [call.startedAt]);
 
+  // Local synthesized ambient soundscapes (gentle filtered noise, cleaned up cleanly)
+  useEffect(() => {
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    if (soundscape === 'off') return;
+
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+
+      const sampleRate = ctx.sampleRate;
+      const bufferLen = sampleRate * 3;
+      const buffer = ctx.createBuffer(1, bufferLen, sampleRate);
+      const data = buffer.getChannelData(0);
+
+      let lastOut = 0;
+      for (let i = 0; i < bufferLen; i++) {
+        const white = Math.random() * 2 - 1;
+        if (soundscape === 'rain') {
+          data[i] = white * 0.28;
+        } else if (soundscape === 'ocean') {
+          lastOut = (lastOut + 0.02 * white) / 1.02;
+          data[i] = lastOut * 2.2;
+        } else {
+          // Soft fireplace crackle + warm hiss
+          const pop = Math.random() > 0.9992 ? (Math.random() * 2 - 1) * 0.85 : 0;
+          lastOut = (lastOut + 0.05 * white) / 1.05;
+          data[i] = lastOut * 0.9 + pop;
+        }
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = soundscape === 'rain' ? 'bandpass' : 'lowpass';
+      filter.frequency.value = soundscape === 'rain' ? 1100 : soundscape === 'ocean' ? 420 : 900;
+
+      const gain = ctx.createGain();
+      gain.gain.value = soundscape === 'rain' ? 0.09 : 0.14;
+
+      if (soundscape === 'ocean') {
+        const lfo = ctx.createOscillator();
+        const lfoGain = ctx.createGain();
+        lfo.frequency.value = 0.14;
+        lfoGain.gain.value = 0.06;
+        lfo.connect(lfoGain).connect(gain.gain);
+        lfo.start();
+      }
+
+      source.connect(filter).connect(gain).connect(ctx.destination);
+      source.start();
+    } catch {
+      // Ignore if audio context is blocked
+    }
+
+    return () => {
+      audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
+    };
+  }, [soundscape]);
+
+  const cycleSoundscape = () => {
+    const order: SoundscapeMode[] = ['off', 'rain', 'ocean', 'crackle'];
+    setSoundscape((cur) => order[(order.indexOf(cur) + 1) % order.length]);
+  };
+
   const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
   const secs = String(elapsed % 60).padStart(2, '0');
 
@@ -121,9 +201,9 @@ export const ActiveCallBar: React.FC<ActiveCallBarProps> = ({
     <div
       role="region"
       aria-label="Active voice call"
-      className="tl-glass-strong fixed left-1/2 top-3 z-40 flex w-[calc(100%-24px)] max-w-2xl -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border-[var(--tl-mint)]/50 px-4 py-2.5 shadow-2xl md:left-[calc(50%+120px)] md:w-[calc(100%-288px)]"
+      className="tl-glass-strong fixed left-1/2 top-3 z-40 flex w-[calc(100%-24px)] max-w-2xl -translate-x-1/2 flex-wrap items-center justify-between gap-2.5 rounded-2xl border-[var(--tl-mint)]/50 px-3.5 py-2.5 shadow-2xl md:left-[calc(50%+120px)] md:w-[calc(100%-288px)]"
     >
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
         <div className="flex -space-x-2">
           {call.participants.map((p) => (
             <Avatar
@@ -143,7 +223,31 @@ export const ActiveCallBar: React.FC<ActiveCallBarProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={cycleSoundscape}
+          aria-label={`Ambient soundscape: ${soundscape}`}
+          title="Cycle cozy call ambience"
+          className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-bold capitalize ${
+            soundscape !== 'off'
+              ? 'border-[#8cf5d2]/60 bg-[#8cf5d2]/15 text-[#8cf5d2]'
+              : 'border-[var(--tl-border)] bg-white/10 text-[var(--tl-ink-soft)]'
+          }`}
+        >
+          <Volume2 className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">{soundscape === 'off' ? 'Ambience' : soundscape}</span>
+        </button>
+        {onSendLove && (
+          <button
+            type="button"
+            onClick={onSendLove}
+            aria-label="Send floating hearts"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--tl-rose)]/50 bg-[#ff7aa8]/15 text-[var(--tl-rose)] hover:bg-[#ff7aa8]/25"
+          >
+            <Heart className="h-4 w-4 fill-current" />
+          </button>
+        )}
         <button
           type="button"
           onClick={onToggleMute}
@@ -160,7 +264,7 @@ export const ActiveCallBar: React.FC<ActiveCallBarProps> = ({
           type="button"
           onClick={onLeave}
           aria-label="Leave voice call"
-          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#ff4d84] px-3.5 text-xs font-bold text-white hover:brightness-110"
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#ff4d84] px-3 text-xs font-bold text-white hover:brightness-110"
         >
           <PhoneOff className="h-4 w-4" />
           Leave

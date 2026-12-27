@@ -4,24 +4,32 @@ import {
   Compass,
   Flame,
   Heart,
+  HelpCircle,
   Lock,
+  Palette,
   RefreshCw,
   ScrollText,
   Send,
   Sparkles,
+  Split,
   Wind,
 } from 'lucide-react';
 import type {
+  CanvasStroke,
   HeartSyncClientView,
   LighthouseClientView,
   LighthouseDialKey,
   LoveNotesClientView,
+  QuickChoiceClientView,
+  QuickChoiceGameKey,
   TruthOrDareClientView,
   UserProfile,
 } from '../shared/types';
 import { apiFetch, formatClockTime } from '../utils/api';
+import { LoveCanvas } from './LoveCanvas';
+import { QuickChoicePanel } from './SweetGamesPanels';
 
-type PlayGameTab = 'lighthouse' | 'tod' | 'heartsync' | 'lovenotes';
+type PlayGameTab = 'lighthouse' | 'tod' | 'heartsync' | 'lovenotes' | 'this_or_that' | 'would_you_rather' | 'canvas';
 
 interface PlayViewProps {
   user: UserProfile;
@@ -33,6 +41,12 @@ interface PlayViewProps {
     heartSync: HeartSyncClientView | null;
     loveNotes: LoveNotesClientView | null;
   } | null;
+  quickGamesOverride: {
+    thisOrThat: QuickChoiceClientView | null;
+    wouldYouRather: QuickChoiceClientView | null;
+  } | null;
+  canvasStrokes: CanvasStroke[];
+  onCanvasStrokesChange: (next: CanvasStroke[]) => void;
   onSendLove: () => void;
   onHeartsBurst: () => void;
 }
@@ -50,6 +64,9 @@ export const PlayView: React.FC<PlayViewProps> = ({
   wsTick,
   lighthouseOverride,
   duoOverride,
+  quickGamesOverride,
+  canvasStrokes,
+  onCanvasStrokesChange,
   onSendLove,
   onHeartsBurst,
 }) => {
@@ -58,6 +75,8 @@ export const PlayView: React.FC<PlayViewProps> = ({
   const [tod, setTod] = useState<TruthOrDareClientView | null>(null);
   const [heartSync, setHeartSync] = useState<HeartSyncClientView | null>(null);
   const [loveNotes, setLoveNotes] = useState<LoveNotesClientView | null>(null);
+  const [thisOrThat, setThisOrThat] = useState<QuickChoiceClientView | null>(null);
+  const [wouldYouRather, setWouldYouRather] = useState<QuickChoiceClientView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,24 +95,36 @@ export const PlayView: React.FC<PlayViewProps> = ({
 
   const loadPlayState = useCallback(async () => {
     try {
-      const data = await apiFetch<{
-        lighthouse: LighthouseClientView;
-        truthOrDare: TruthOrDareClientView;
-        heartSync: HeartSyncClientView;
-        loveNotes: LoveNotesClientView;
-      }>('/api/play/state');
+      const [data, sweet] = await Promise.all([
+        apiFetch<{
+          lighthouse: LighthouseClientView;
+          truthOrDare: TruthOrDareClientView;
+          heartSync: HeartSyncClientView;
+          loveNotes: LoveNotesClientView;
+        }>('/api/play/state'),
+        apiFetch<{
+          thisOrThat: QuickChoiceClientView;
+          wouldYouRather: QuickChoiceClientView;
+          canvasStrokes: CanvasStroke[];
+        }>('/api/sweet/games').catch(() => null),
+      ]);
       setLighthouse(data.lighthouse);
       setLocalDials(data.lighthouse.dials);
       setTod(data.truthOrDare);
       setHeartSync(data.heartSync);
       setLoveNotes(data.loveNotes);
+      if (sweet) {
+        setThisOrThat(sweet.thisOrThat);
+        setWouldYouRather(sweet.wouldYouRather);
+        onCanvasStrokesChange(sweet.canvasStrokes);
+      }
       setError(null);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onCanvasStrokesChange]);
 
   useEffect(() => {
     loadPlayState();
@@ -118,6 +149,27 @@ export const PlayView: React.FC<PlayViewProps> = ({
       if (duoOverride.loveNotes) setLoveNotes(duoOverride.loveNotes);
     }
   }, [duoOverride]);
+
+  useEffect(() => {
+    if (quickGamesOverride) {
+      if (quickGamesOverride.thisOrThat) {
+        setThisOrThat((prev) => {
+          if (prev && !prev.revealed && quickGamesOverride.thisOrThat?.revealed && quickGamesOverride.thisOrThat.matched) {
+            onHeartsBurst();
+          }
+          return quickGamesOverride.thisOrThat;
+        });
+      }
+      if (quickGamesOverride.wouldYouRather) {
+        setWouldYouRather((prev) => {
+          if (prev && !prev.revealed && quickGamesOverride.wouldYouRather?.revealed && quickGamesOverride.wouldYouRather.matched) {
+            onHeartsBurst();
+          }
+          return quickGamesOverride.wouldYouRather;
+        });
+      }
+    }
+  }, [quickGamesOverride, onHeartsBurst]);
 
   const commitDial = async (dial: LighthouseDialKey, value: number) => {
     setLocalDials((prev) => ({ ...prev, [dial]: value }));
@@ -262,6 +314,47 @@ export const PlayView: React.FC<PlayViewProps> = ({
     await loadPlayState();
   };
 
+  const handleQuickChoicePick = async (gameKey: QuickChoiceGameKey, choice: 'a' | 'b') => {
+    setBusyAction(true);
+    try {
+      const res = await apiFetch<{
+        thisOrThat: QuickChoiceClientView;
+        wouldYouRather: QuickChoiceClientView;
+      }>(`/api/sweet/games/${gameKey}/pick`, {
+        method: 'POST',
+        body: JSON.stringify({ choice }),
+      });
+      if (gameKey === 'this_or_that' && !thisOrThat?.revealed && res.thisOrThat.revealed && res.thisOrThat.matched) {
+        onHeartsBurst();
+      }
+      if (gameKey === 'would_you_rather' && !wouldYouRather?.revealed && res.wouldYouRather.revealed && res.wouldYouRather.matched) {
+        onHeartsBurst();
+      }
+      setThisOrThat(res.thisOrThat);
+      setWouldYouRather(res.wouldYouRather);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleQuickChoiceNext = async (gameKey: QuickChoiceGameKey) => {
+    setBusyAction(true);
+    try {
+      const res = await apiFetch<{
+        thisOrThat: QuickChoiceClientView;
+        wouldYouRather: QuickChoiceClientView;
+      }>(`/api/sweet/games/${gameKey}/next`, { method: 'POST' });
+      setThisOrThat(res.thisOrThat);
+      setWouldYouRather(res.wouldYouRather);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="tl-glass rounded-3xl p-8 text-center text-sm text-[var(--tl-ink-muted)]">
@@ -302,6 +395,9 @@ export const PlayView: React.FC<PlayViewProps> = ({
             { id: 'tod', label: 'Truth or Dare', icon: Flame },
             { id: 'heartsync', label: 'Heart Sync', icon: Sparkles },
             { id: 'lovenotes', label: 'Love Notes', icon: ScrollText },
+            { id: 'this_or_that', label: 'This or That', icon: Split },
+            { id: 'would_you_rather', label: 'Would You Rather', icon: HelpCircle },
+            { id: 'canvas', label: 'Draw Together', icon: Palette },
           ] as const
         ).map(({ id, label, icon: Icon }) => {
           const active = gameTab === id;
@@ -312,10 +408,10 @@ export const PlayView: React.FC<PlayViewProps> = ({
               type="button"
               aria-selected={active}
               onClick={() => setGameTab(id)}
-              className={`flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors whitespace-nowrap sm:flex-initial ${
+              className={`flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold transition-colors whitespace-nowrap sm:flex-initial ${
                 active
-                  ? 'bg-gradient-to-r from-[#ff7aa8]/25 via-[#8b6cff]/25 to-[#ffd37a]/20 text-[var(--tl-ink)] ring-1 ring-[var(--tl-rose)]/40'
-                  : 'text-[var(--tl-ink-muted)] hover:bg-white/5 hover:text-[var(--tl-ink)]'
+                  ? 'border-[var(--tl-rose)]/45 bg-gradient-to-r from-[#ff7aa8]/25 via-[#8b6cff]/25 to-[#ffd37a]/20 text-[var(--tl-ink)]'
+                  : 'border-transparent text-[var(--tl-ink-muted)] hover:bg-white/5 hover:text-[var(--tl-ink)]'
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />
@@ -994,6 +1090,50 @@ export const PlayView: React.FC<PlayViewProps> = ({
             );
           })()}
         </section>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 5. THIS OR THAT                                                       */}
+      {/* ===================================================================== */}
+      {gameTab === 'this_or_that' && (
+        <QuickChoicePanel
+          gameKey="this_or_that"
+          title="This or That"
+          subtitle="Rapid-fire cozy preferences"
+          view={thisOrThat}
+          partnerName={partner?.displayName ?? 'Partner'}
+          busy={busyAction}
+          onPick={handleQuickChoicePick}
+          onNext={handleQuickChoiceNext}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* 6. WOULD YOU RATHER                                                   */}
+      {/* ===================================================================== */}
+      {gameTab === 'would_you_rather' && (
+        <QuickChoicePanel
+          gameKey="would_you_rather"
+          title="Would You Rather"
+          subtitle="Sweet & dreamy dilemmas"
+          view={wouldYouRather}
+          partnerName={partner?.displayName ?? 'Partner'}
+          busy={busyAction}
+          onPick={handleQuickChoicePick}
+          onNext={handleQuickChoiceNext}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* 7. DRAW TOGETHER (LIVE LOVE CANVAS)                                   */}
+      {/* ===================================================================== */}
+      {gameTab === 'canvas' && (
+        <LoveCanvas
+          userId={user.id}
+          strokes={canvasStrokes}
+          onStrokesChange={onCanvasStrokesChange}
+          onSavedToMemory={onHeartsBurst}
+        />
       )}
     </div>
   );

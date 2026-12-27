@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookHeart, Compass, Heart, MessageCircleHeart, Trophy, User } from 'lucide-react';
+import { BookHeart, Compass, Heart, MessageCircleHeart, Sparkles, Trophy, User } from 'lucide-react';
 import { TRANSLATIONS } from './shared/i18n';
 import type {
   AppLanguage,
   ArenaMatchClientView,
+  CanvasStroke,
   ChatMessage,
   ChatRoomSummary,
   CoupleInfo,
@@ -12,6 +13,8 @@ import type {
   LoveNotesClientView,
   MemoryItem,
   NavTab,
+  QuickChoiceClientView,
+  SweetSanctuaryOverview,
   ThemeMode,
   TruthOrDareClientView,
   UserProfile,
@@ -27,6 +30,7 @@ import { MemoriesView } from './components/MemoriesView';
 import { MeView } from './components/MeView';
 import { ActiveCallBar, IncomingCallBanner, ProfileViewerModal } from './components/Overlays';
 import { PlayView } from './components/PlayView';
+import { UsView } from './components/UsView';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -40,6 +44,7 @@ export function App() {
   const [rooms, setRooms] = useState<ChatRoomSummary[]>([]);
   const [activeTab, setActiveTab] = useState<NavTab>('play');
   const [pendingChatRoomId, setPendingChatRoomId] = useState<string | null>(null);
+  const [pendingChatDraft, setPendingChatDraft] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [language, setLanguage] = useState<AppLanguage>('en');
   const [profileModalUserId, setProfileModalUserId] = useState<string | null>(null);
@@ -54,6 +59,12 @@ export function App() {
     heartSync: HeartSyncClientView | null;
     loveNotes: LoveNotesClientView | null;
   } | null>(null);
+  const [wsSweet, setWsSweet] = useState<SweetSanctuaryOverview | null>(null);
+  const [wsQuickGames, setWsQuickGames] = useState<{
+    thisOrThat: QuickChoiceClientView | null;
+    wouldYouRather: QuickChoiceClientView | null;
+  } | null>(null);
+  const [canvasStrokes, setCanvasStrokes] = useState<CanvasStroke[]>([]);
   const [wsArena, setWsArena] = useState<ArenaMatchClientView | null>(null);
   const [wsIncomingMsg, setWsIncomingMsg] = useState<ChatMessage | null>(null);
   const [wsUpdatedMsg, setWsUpdatedMsg] = useState<ChatMessage | null>(null);
@@ -169,7 +180,7 @@ export function App() {
       try {
         const params = new URLSearchParams(window.location.search);
         const tabParam = params.get('tab') as NavTab | null;
-        if (tabParam && ['play', 'arena', 'chat', 'memories', 'me'].includes(tabParam)) {
+        if (tabParam && ['play', 'arena', 'chat', 'us', 'memories', 'me'].includes(tabParam)) {
           setActiveTab(tabParam);
         }
         const roomParam = params.get('room');
@@ -266,6 +277,24 @@ export function App() {
               break;
             case 'duo:update':
               setWsDuo(payload);
+              break;
+            case 'sweet:update':
+              setWsSweet(payload);
+              break;
+            case 'sweet:games':
+              setWsQuickGames(payload);
+              break;
+            case 'canvas:stroke': {
+              const incoming = payload as CanvasStroke;
+              setCanvasStrokes((prev) =>
+                prev.some((s) => s.id === incoming.id) ? prev : [...prev, incoming]
+              );
+              break;
+            }
+            case 'canvas:replace':
+              if (Array.isArray(payload)) {
+                setCanvasStrokes(payload as CanvasStroke[]);
+              }
               break;
             case 'arena:update':
               setWsArena(payload);
@@ -474,10 +503,22 @@ export function App() {
     }
   };
 
+  const handleSendDraftToChat = useCallback((draft: string) => {
+    const coupleRoom = rooms.find((r) => r.type === 'couple');
+    if (coupleRoom) setPendingChatRoomId(coupleRoom.id);
+    setPendingChatDraft(draft);
+    setActiveTab('chat');
+  }, [rooms]);
+
+  const handleConsumeDraft = useCallback(() => {
+    setPendingChatDraft(null);
+  }, []);
+
   const navItems: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }> = [
     { id: 'play', label: t.nav.play, icon: Compass },
     { id: 'arena', label: t.nav.arena, icon: Trophy },
     { id: 'chat', label: t.nav.chat, icon: MessageCircleHeart, badge: totalUnread },
+    { id: 'us', label: t.nav.us, icon: Sparkles },
     { id: 'memories', label: t.nav.memories, icon: BookHeart },
     { id: 'me', label: t.nav.me, icon: User },
   ];
@@ -542,6 +583,7 @@ export function App() {
           reconnecting={callReconnecting}
           onToggleMute={handleToggleCallMute}
           onLeave={handleLeaveCall}
+          onSendLove={handleSendLove}
         />
       )}
 
@@ -692,6 +734,9 @@ export function App() {
             wsTick={wsTick}
             lighthouseOverride={wsLighthouse}
             duoOverride={wsDuo}
+            quickGamesOverride={wsQuickGames}
+            canvasStrokes={canvasStrokes}
+            onCanvasStrokesChange={setCanvasStrokes}
             onSendLove={handleSendLove}
             onHeartsBurst={spawnHearts}
           />
@@ -712,6 +757,8 @@ export function App() {
             user={user}
             rooms={rooms}
             initialRoomId={pendingChatRoomId}
+            initialDraftText={pendingChatDraft}
+            onConsumeDraft={handleConsumeDraft}
             wsIncomingMessage={wsIncomingMsg}
             wsUpdatedMessage={wsUpdatedMsg}
             typingByRoom={typingByRoom}
@@ -719,6 +766,18 @@ export function App() {
             onRefreshRooms={refreshRooms}
             onStartOrJoinCall={handleStartOrJoinCall}
             onOpenProfile={(id) => setProfileModalUserId(id)}
+            onHeartsBurst={spawnHearts}
+          />
+        )}
+
+        {activeTab === 'us' && (
+          <UsView
+            user={user}
+            partner={couple.partner ?? null}
+            wsTick={wsTick}
+            sweetOverride={wsSweet}
+            onHeartsBurst={spawnHearts}
+            onSendDraftToChat={handleSendDraftToChat}
           />
         )}
 
@@ -752,10 +811,10 @@ export function App() {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Navigation Bar (5 Tabs: Play, Arena, Chat, Memories, Me) */}
+      {/* Mobile Fixed Bottom Navigation Bar (6 Tabs: Play, Arena, Chat, Us, Memories, Me) */}
       <nav
         aria-label="Mobile navigation"
-        className="tl-glass-strong fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 items-center border-t border-[var(--tl-border)] md:hidden"
+        className="tl-glass-strong fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-6 items-center border-t border-[var(--tl-border)] md:hidden"
       >
         {navItems.map(({ id, label, icon: Icon, badge }) => {
           const active = activeTab === id;

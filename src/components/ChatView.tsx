@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Flag,
   Forward,
+  Heart,
   Image as ImageIcon,
   Mic,
   Phone,
@@ -17,6 +18,7 @@ import {
   Send,
   ShieldAlert,
   SmilePlus,
+  Sparkles,
   Square,
   Trash2,
   Users,
@@ -24,14 +26,18 @@ import {
   X,
 } from 'lucide-react';
 import { canEditMessage } from '../shared/rules';
+import { CHAT_ICEBREAKERS } from '../shared/sweetContent';
 import type { ChatMessage, ChatRoomSummary, UserProfile } from '../shared/types';
 import { apiFetch, formatClockTime, formatRelativeTime, resizeImageFileToJpeg } from '../utils/api';
 import { Avatar } from './Avatar';
+import { CupidPanel } from './CupidPanel';
 
 interface ChatViewProps {
   user: UserProfile;
   rooms: ChatRoomSummary[];
   initialRoomId?: string | null;
+  initialDraftText?: string | null;
+  onConsumeDraft?: () => void;
   wsIncomingMessage: ChatMessage | null;
   wsUpdatedMessage: ChatMessage | null;
   typingByRoom: Record<string, string[]>;
@@ -39,6 +45,7 @@ interface ChatViewProps {
   onRefreshRooms: () => Promise<void>;
   onStartOrJoinCall: (roomId: string) => void;
   onOpenProfile: (userId: string) => void;
+  onHeartsBurst?: () => void;
 }
 
 const REACTIONS = ['❤️', '🥰', '😂', '✨', '🔥', '🥺'];
@@ -47,6 +54,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   user,
   rooms,
   initialRoomId,
+  initialDraftText,
+  onConsumeDraft,
   wsIncomingMessage,
   wsUpdatedMessage,
   typingByRoom,
@@ -54,6 +63,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onRefreshRooms,
   onStartOrJoinCall,
   onOpenProfile,
+  onHeartsBurst,
 }) => {
   const [selectedRoomId, setSelectedRoomId] = useState<string>(
     initialRoomId || rooms[0]?.id || 'room-general'
@@ -69,6 +79,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showCupid, setShowCupid] = useState(false);
   const [pendingPhoto, setPendingPhoto] = useState<{ file: File; previewUrl: string; caption: string } | null>(null);
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
@@ -97,6 +108,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setSelectedRoomId(rooms[0].id);
     }
   }, [initialRoomId, rooms, selectedRoomId]);
+
+  useEffect(() => {
+    if (initialDraftText) {
+      setText(initialDraftText);
+      onConsumeDraft?.();
+    }
+  }, [initialDraftText, onConsumeDraft]);
 
   const loadMessages = useCallback(async (roomId: string, q = '') => {
     if (!roomId) return;
@@ -317,11 +335,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const handleReact = async (msgId: string, emoji: string) => {
     if (!activeRoom) return;
     setReactPickerMsgId(null);
+    if (emoji === '❤️' || emoji === '🥰' || emoji === '✨') {
+      onHeartsBurst?.();
+    }
     const res = await apiFetch<{ message: ChatMessage }>(
       `/api/chat/messages/${encodeURIComponent(msgId)}/react`,
       { method: 'POST', body: JSON.stringify({ roomId: activeRoom.id, emoji }) }
     );
     setMessages((prev) => prev.map((m) => (m.id === res.message.id ? res.message : m)));
+  };
+
+  const handleSendVirtualKiss = async () => {
+    if (!activeRoom || busy) return;
+    setShowAttachMenu(false);
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ message: ChatMessage }>(
+        `/api/chat/rooms/${encodeURIComponent(activeRoom.id)}/messages`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            text: 'Sending you the warmest virtual kiss across the miles.',
+          }),
+        }
+      );
+      setMessages((prev) =>
+        prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+      );
+      onHeartsBurst?.();
+      setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
+      await onRefreshRooms();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleDelete = async (msgId: string, scope: 'me' | 'everyone') => {
@@ -531,7 +579,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCupid(true)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--tl-rose)]/45 bg-[#ff7aa8]/12 px-3 py-2 text-xs font-bold text-[var(--tl-ink)] hover:bg-[#ff7aa8]/22 whitespace-nowrap"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--tl-gold)]" />
+                  Ask Cupid
+                </button>
                 <button
                   type="button"
                   aria-label="Search messages in chat"
@@ -920,6 +976,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
+            {/* Sweet Conversation Icebreaker Strip */}
+            {(activeRoom.type === 'couple' || activeRoom.type === 'group') && !editingMsg && (
+              <div className="flex items-center gap-2 overflow-x-auto border-t border-[var(--tl-border)] px-4 py-2">
+                <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-[var(--tl-gold)]">
+                  Sparks
+                </span>
+                {CHAT_ICEBREAKERS.map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    onClick={() => handleTypingChange(starter)}
+                    className="shrink-0 rounded-xl border border-[var(--tl-border)] bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-[var(--tl-ink-soft)] transition-colors hover:border-[var(--tl-rose)]/55 hover:bg-[#ff7aa8]/12 hover:text-[var(--tl-ink)]"
+                  >
+                    {starter}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Composer */}
             <form
               onSubmit={handleSend}
@@ -950,7 +1025,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <Plus className="h-4 w-4" />
                 </button>
                 {showAttachMenu && (
-                  <div className="tl-glass-strong absolute bottom-14 left-0 z-20 w-44 rounded-2xl p-1.5 shadow-xl">
+                  <div className="tl-glass-strong absolute bottom-14 left-0 z-20 w-48 rounded-2xl p-1.5 shadow-xl">
                     <button
                       type="button"
                       onClick={() => photoInputRef.current?.click()}
@@ -966,6 +1041,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     >
                       <Video className="h-4 w-4 text-[var(--tl-gold)]" />
                       Video (up to 25 MB)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSendVirtualKiss}
+                      className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[var(--tl-rose)] hover:bg-[#ff7aa8]/15"
+                    >
+                      <Heart className="h-4 w-4 fill-current" />
+                      Send virtual kiss
                     </button>
                   </div>
                 )}
@@ -1146,6 +1229,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Ask Cupid Modal */}
+      {showCupid && (
+        <div
+          role="dialog"
+          aria-label="Ask Cupid assistant"
+          onClick={() => setShowCupid(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-3xl">
+            <CupidPanel
+              compact
+              partnerName={activeRoom?.partnerProfile?.displayName}
+              onInsertToChat={(draft) => {
+                setText(draft);
+                setShowCupid(false);
+              }}
+              onClose={() => setShowCupid(false)}
+            />
           </div>
         </div>
       )}

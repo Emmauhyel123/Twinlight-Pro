@@ -14,11 +14,17 @@ import {
   LIGHTHOUSE_DIALS,
   selectNextCrossDisciplinaryPrompt,
 } from '../shared/rules.ts';
+import {
+  THIS_OR_THAT_DECK,
+  WOULD_YOU_RATHER_DECK,
+} from '../shared/sweetContent.ts';
 import type {
   ArenaGameType,
   ArenaMatchServer,
   ArenaRoundServer,
   ArenaTeam,
+  BucketListItem,
+  CanvasStroke,
   ChatMessage,
   ChatReport,
   ChatRoomType,
@@ -27,10 +33,17 @@ import type {
   LeaderboardEntry,
   LighthouseDialKey,
   LighthouseServerState,
+  LoveCoupon,
+  LoveJarNote,
   LoveNotesState,
   MemoryItem,
   NotificationPrefs,
+  PartnerMoodState,
   QuestionBankItem,
+  QuickChoiceGameKey,
+  QuickChoiceRoundState,
+  SweetRitualPing,
+  TimeCapsuleItem,
   TruthOrDareState,
   UserProfile,
   VoiceCallRoomState,
@@ -80,6 +93,9 @@ export interface StoredCouple {
   truthOrDare: TruthOrDareState | null;
   heartSync: HeartSyncState | null;
   loveNotes: LoveNotesState | null;
+  thisOrThat?: QuickChoiceRoundState | null;
+  wouldYouRather?: QuickChoiceRoundState | null;
+  canvasStrokes?: CanvasStroke[];
 }
 
 export interface StoredChatRoom {
@@ -193,6 +209,13 @@ export class TwinlightStore {
   uploadRateLimits = new Map<string, number[]>();
   lastNudgeByUser = new Map<string, number>();
   onlineUserIds = new Set<string>();
+  // Sweet Sanctuary collections (keyed by coupleId)
+  jarNotesByCouple = new Map<string, LoveJarNote[]>();
+  couponsByCouple = new Map<string, LoveCoupon[]>();
+  bucketByCouple = new Map<string, BucketListItem[]>();
+  capsulesByCouple = new Map<string, TimeCapsuleItem[]>();
+  moodsByUser = new Map<string, PartnerMoodState>();
+  pingsByCouple = new Map<string, SweetRitualPing[]>();
 
   constructor() {
     this.seedInitialData();
@@ -571,6 +594,211 @@ export class TwinlightStore {
       createdAt: hourAgo,
     };
     this.arenaMatches.set(openLobbyId, openMatch);
+
+    // Seed Sweet Sanctuary for Maya & Liam so every section feels alive right away
+    this.jarNotesByCouple.set(coupleMain.id, [
+      {
+        id: 'jar-seed-1',
+        coupleId: coupleMain.id,
+        authorId: liam.id,
+        authorName: liam.displayName,
+        category: 'sweet',
+        text: 'The way your voice softens when you say “goodnight” makes every long shift feel miles shorter.',
+        pinned: true,
+        createdAt: dayAgo,
+      },
+      {
+        id: 'jar-seed-2',
+        coupleId: coupleMain.id,
+        authorId: maya.id,
+        authorName: maya.displayName,
+        category: 'memory',
+        text: 'When you drew a tiny lighthouse in the corner of the postcard you mailed me last winter.',
+        pinned: false,
+        createdAt: twoDaysAgoIso(),
+      },
+      {
+        id: 'jar-seed-3',
+        coupleId: coupleMain.id,
+        authorId: liam.id,
+        authorName: liam.displayName,
+        category: 'promise',
+        text: 'Next time it rains when we are in the same city, we are skipping errands and dancing in the kitchen.',
+        pinned: false,
+        createdAt: threeDaysAgo,
+      },
+      {
+        id: 'jar-seed-4',
+        coupleId: coupleMain.id,
+        authorId: maya.id,
+        authorName: maya.displayName,
+        category: 'gratitude',
+        text: 'Thank you for never rushing our late-night calls, even when you have early blueprints waiting.',
+        pinned: false,
+        createdAt: hourAgo,
+      },
+      {
+        id: 'jar-seed-5',
+        coupleId: coupleMain.id,
+        authorId: liam.id,
+        authorName: liam.displayName,
+        category: 'spicy',
+        text: 'I still think about that slow kiss by the harbor steps longer than I admit.',
+        pinned: false,
+        createdAt: hourAgo,
+      },
+    ]);
+
+    this.couponsByCouple.set(coupleMain.id, [
+      {
+        id: 'cpn-seed-1',
+        coupleId: coupleMain.id,
+        createdByUserId: liam.id,
+        createdByName: liam.displayName,
+        title: 'Breakfast in bed',
+        description: 'Warm cinnamon pancakes, chamomile tea, and zero alarms.',
+        status: 'available',
+        redeemedAt: null,
+        redeemedByName: null,
+        fulfilledAt: null,
+        createdAt: dayAgo,
+      },
+      {
+        id: 'cpn-seed-2',
+        coupleId: coupleMain.id,
+        createdByUserId: maya.id,
+        createdByName: maya.displayName,
+        title: '20-minute shoulder massage',
+        description: 'Candlelight, gentle playlist, no phones allowed.',
+        status: 'available',
+        redeemedAt: null,
+        redeemedByName: null,
+        fulfilledAt: null,
+        createdAt: twoDaysAgoIso(),
+      },
+      {
+        id: 'cpn-seed-3',
+        coupleId: coupleMain.id,
+        createdByUserId: liam.id,
+        createdByName: liam.displayName,
+        title: 'Movie night veto',
+        description: 'You pick the film and the midnight snacks — zero debate.',
+        status: 'redeemed',
+        redeemedAt: hourAgo,
+        redeemedByName: maya.displayName,
+        fulfilledAt: null,
+        createdAt: threeDaysAgo,
+      },
+    ]);
+
+    this.bucketByCouple.set(coupleMain.id, [
+      {
+        id: 'bkt-seed-1',
+        coupleId: coupleMain.id,
+        title: 'Watch the sunrise from a coastal lighthouse',
+        category: 'travel',
+        note: 'Pack a thermos of chai and two warm blankets.',
+        completed: false,
+        completedAt: null,
+        completedByName: null,
+        addedByName: liam.displayName,
+        createdAt: threeDaysAgo,
+      },
+      {
+        id: 'bkt-seed-2',
+        coupleId: coupleMain.id,
+        title: 'Bake homemade cinnamon rolls together',
+        category: 'cozy',
+        note: 'Music up, flour everywhere.',
+        completed: false,
+        completedAt: null,
+        completedByName: null,
+        addedByName: maya.displayName,
+        createdAt: twoDaysAgoIso(),
+      },
+      {
+        id: 'bkt-seed-3',
+        coupleId: coupleMain.id,
+        title: 'Stargazing picnic under a meteor shower',
+        category: 'date',
+        note: 'Bring a constellation chart and hot cocoa.',
+        completed: false,
+        completedAt: null,
+        completedByName: null,
+        addedByName: liam.displayName,
+        createdAt: dayAgo,
+      },
+      {
+        id: 'bkt-seed-4',
+        coupleId: coupleMain.id,
+        title: 'First ferry ride & harbour umbrella walk',
+        category: 'milestone',
+        note: 'We still talk about taking the scenic pier twice.',
+        completed: true,
+        completedAt: dayAgo,
+        completedByName: maya.displayName,
+        addedByName: maya.displayName,
+        createdAt: threeDaysAgo,
+      },
+    ]);
+
+    const futureDate = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    this.capsulesByCouple.set(coupleMain.id, [
+      {
+        id: 'cap-seed-1',
+        coupleId: coupleMain.id,
+        authorId: liam.id,
+        authorName: liam.displayName,
+        title: 'For the quiet nights apart',
+        body: 'Whenever the miles feel too loud, close your eyes and remember how calm everything feels when we laugh on the phone. You are my favorite person in every timezone, Starlight.',
+        unlockAt: null,
+        openWhen: 'Open when you miss me',
+        openedAt: null,
+        createdAt: twoDaysAgoIso(),
+      },
+      {
+        id: 'cap-seed-2',
+        coupleId: coupleMain.id,
+        authorId: maya.id,
+        authorName: maya.displayName,
+        title: 'One month from tonight',
+        body: 'I hope when this opens we are already counting down the final hours until our next airport hug. I love the life we are sketching together.',
+        unlockAt: futureDate,
+        openWhen: null,
+        openedAt: null,
+        createdAt: nowIso,
+      },
+    ]);
+
+    this.moodsByUser.set(maya.id, {
+      moodId: 'cozy',
+      label: 'Cozy',
+      emoji: '☕',
+      note: 'Tea in hand, thinking about our next call',
+      updatedAt: hourAgo,
+    });
+    this.moodsByUser.set(liam.id, {
+      moodId: 'missing',
+      label: 'Missing you',
+      emoji: '🥺',
+      note: 'Sketching by the window & wishing you were beside me',
+      updatedAt: hourAgo,
+    });
+    this.pingsByCouple.set(coupleMain.id, [
+      {
+        id: 'ping-seed-1',
+        fromUserId: liam.id,
+        fromName: liam.displayName,
+        presetId: 'thinking',
+        label: 'Thinking of you',
+        message: 'just paused everything because you crossed my mind.',
+        at: hourAgo,
+      },
+    ]);
+
+    function twoDaysAgoIso() {
+      return new Date(Date.now() - 2 * 86_400_000).toISOString();
+    }
   }
 
   public toUserProfile(u: StoredUser): UserProfile {
@@ -634,6 +862,15 @@ export class TwinlightStore {
     }
     if (!couple.loveNotes) {
       couple.loveNotes = this.createLoveNotesGame();
+    }
+    if (!couple.thisOrThat) {
+      couple.thisOrThat = this.createQuickChoiceRound('this_or_that', 0, 0, 0);
+    }
+    if (!couple.wouldYouRather) {
+      couple.wouldYouRather = this.createQuickChoiceRound('would_you_rather', 0, 0, 0);
+    }
+    if (!couple.canvasStrokes) {
+      couple.canvasStrokes = [];
     }
     const coupleRoomId = `room-couple-${couple.id}`;
     if (!this.rooms.has(coupleRoomId)) {
@@ -806,6 +1043,29 @@ export class TwinlightStore {
         revealed: false,
         savedMemoryId: null,
       })),
+    };
+  }
+
+  public createQuickChoiceRound(
+    gameKey: QuickChoiceGameKey,
+    roundIndex: number,
+    totalMatches: number,
+    totalPlayed: number
+  ): QuickChoiceRoundState {
+    const deck = gameKey === 'this_or_that' ? THIS_OR_THAT_DECK : WOULD_YOU_RATHER_DECK;
+    const safeIdx = ((roundIndex % deck.length) + deck.length) % deck.length;
+    const card = deck[safeIdx];
+    return {
+      gameKey,
+      roundIndex: safeIdx,
+      totalMatches,
+      totalPlayed,
+      prompt: card.prompt,
+      optionA: card.a,
+      optionB: card.b,
+      picks: {},
+      revealed: false,
+      matched: false,
     };
   }
 
