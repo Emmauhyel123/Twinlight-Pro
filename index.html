@@ -33,5 +33,24 @@
   >
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script type="module">
+  // Import the functions you need from the SDKs you need
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+  // TODO: Add SDKs for Firebase products that you want to use
+  // https://firebase.google.com/docs/web/setup#available-libraries
+
+  // Your web app's Firebase configuration
+  const firebaseConfig = {
+    apiKey: "AIzaSyAsS7GcsOVnlIR58Q8QlZLoaNBV7mWvDK8",
+    authDomain: "gen-lang-client-0994547759.firebaseapp.com",
+    projectId: "gen-lang-client-0994547759",
+    storageBucket: "gen-lang-client-0994547759.firebasestorage.app",
+    messagingSenderId: "10717101302",
+    appId: "1:10717101302:web:b3388bb71f718d30dd80d7"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+    </script>
   </body>
 </html>
